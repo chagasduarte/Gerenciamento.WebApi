@@ -1,0 +1,55 @@
+using Contabilidade.Application.Abstractions;
+using Contabilidade.Domain.Users;
+
+namespace Contabilidade.Application.Auth;
+
+public sealed record UserDto(Guid Id, string Name, string Email, string? PictureUrl);
+
+public sealed record LoginResult(AccessToken Token, UserDto User);
+
+public sealed class AuthException(string message) : Exception(message);
+
+/// <summary>Conclui o fluxo OAuth: troca o code, cria/atualiza o usuário e emite o token da aplicação.</summary>
+public sealed class CompleteOAuthLogin(
+    IOAuthProviderFactory providers,
+    IUserRepository users,
+    ITokenService tokens,
+    IClock clock)
+{
+    public async Task<LoginResult> ExecuteAsync(
+        string provider, string code, string codeVerifier, CancellationToken ct)
+    {
+        var oauth = providers.Get(provider) ?? throw new AuthException("Provedor não suportado.");
+        var info = await oauth.ExchangeCodeAsync(code, codeVerifier, ct);
+
+        var login = ExternalLogin.Create(oauth.Name, info.Subject);
+        var email = Email.Create(info.Email);
+        var now = clock.UtcNow;
+
+        var user = await users.GetByExternalLoginAsync(login, ct);
+        if (user is null)
+        {
+            user = User.RegisterFromExternalLogin(login, email, info.Name, info.PictureUrl, now);
+            await users.AddAsync(user, ct);
+        }
+        else
+        {
+            user.RegisterLogin(email, info.Name, info.PictureUrl, now);
+        }
+        await users.SaveChangesAsync(ct);
+
+        var token = tokens.Issue(user.Id, user.Email.Value, user.Name);
+        return new LoginResult(token, ToDto(user));
+    }
+
+    internal static UserDto ToDto(User u) => new(u.Id, u.Name, u.Email.Value, u.PictureUrl);
+}
+
+public sealed class GetCurrentUser(IUserRepository users)
+{
+    public async Task<UserDto?> ExecuteAsync(Guid id, CancellationToken ct)
+    {
+        var user = await users.GetByIdAsync(id, ct);
+        return user is null ? null : new UserDto(user.Id, user.Name, user.Email.Value, user.PictureUrl);
+    }
+}

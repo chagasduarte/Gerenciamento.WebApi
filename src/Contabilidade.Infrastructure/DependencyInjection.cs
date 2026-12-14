@@ -1,0 +1,28 @@
+using Contabilidade.Application.Abstractions;
+using Contabilidade.Domain.Users;
+using Contabilidade.Infrastructure.Auth;
+using Contabilidade.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Contabilidade.Infrastructure;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddInfrastructure(this IServiceCollection s, IConfiguration config)
+    {
+        s.Configure<JwtOptions>(config.GetSection(JwtOptions.Section));
+        s.Configure<GoogleOAuthOptions>(config.GetSection(GoogleOAuthOptions.Section));
+
+        s.AddDbContext<AppDbContext>(o =>
+            o.UseSqlite(config.GetConnectionString("Default") ?? "Data Source=contabilidade.db"));
+        s.AddScoped<IUserRepository, UserRepository>();
+
+        s.AddSingleton<IClock, SystemClock>();
+        s.AddSingleton<ITokenService, JwtTokenService>();
+        s.AddHttpClient<IOAuthProvider, GoogleOAuthProvider>();
+        s.AddScoped<IOAuthProviderFactory, OAuthProviderFactory>();
+        return s;
+    }
+}

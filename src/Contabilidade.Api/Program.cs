@@ -1,0 +1,54 @@
+using System.Text;
+using Contabilidade.Api.Endpoints;
+using Contabilidade.Application;
+using Contabilidade.Infrastructure;
+using Contabilidade.Infrastructure.Auth;
+using Contabilidade.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddApplication();
+builder.Services.AddInfrastructure(builder.Configuration);
+
+var jwt = builder.Configuration.GetSection(JwtOptions.Section).Get<JwtOptions>() ?? new();
+if (jwt.Key.Length < 32)
+    throw new InvalidOperationException(
+        "Configure Jwt:Key com ao menos 32 caracteres (dotnet user-secrets set \"Jwt:Key\" \"...\").");
+
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(o =>
+    {
+        o.MapInboundClaims = false;
+        o.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidIssuer = jwt.Issuer,
+            ValidAudience = jwt.Audience,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.Key)),
+            ClockSkew = TimeSpan.FromSeconds(30)
+        };
+        // Sessão via cookie httpOnly (o token nunca fica acessível ao JS).
+        o.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = ctx =>
+            {
+                ctx.Token ??= ctx.Request.Cookies[AuthEndpoints.AccessCookie];
+                return Task.CompletedTask;
+            }
+        };
+    });
+builder.Services.AddAuthorization();
+
+var app = builder.Build();
+
+using (var scope = app.Services.CreateScope())
+    scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreated();
+
+app.UseAuthentication();
+app.UseAuthorization();
+app.MapAuth();
+
+app.Run();
