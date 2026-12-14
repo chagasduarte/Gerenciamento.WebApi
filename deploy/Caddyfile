@@ -1,0 +1,6 @@
+{$SITE_ADDRESS} {
+	# Certificado da CA interna do Caddy (rede local). Para um domínio público
+	# acessível na porta 80/443, remova a linha abaixo e o Let's Encrypt é usado.
+	tls internal
+	reverse_proxy front:80
+}
