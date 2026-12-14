@@ -1,22 +1,13 @@
-# Stack de produção (servidor pessoal). Uso:
-#   cp .env.example .env && editar .env
-#   docker login ghcr.io -u chagasduarte      # PAT com read:packages
+# Stack de produção (servidor pessoal, rede local). Uso em ~/apps/contabilidade:
+#   .env com JWT_KEY, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, SITE_URL (e PORT opcional)
 #   docker compose up -d
+# O Watchtower que já roda no servidor (--label-enable) atualiza as imagens pelas labels.
 services:
-  caddy:
-    image: caddy:2
-    restart: unless-stopped
-    ports: ["80:80", "443:443"]
-    environment:
-      SITE_ADDRESS: ${SITE_ADDRESS}
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-    depends_on: [front]
-
   front:
     image: ghcr.io/chagasduarte/gerenciamento:latest
+    container_name: gerenciamento-front
     restart: unless-stopped
+    ports: ["${PORT:-8080}:80"]
     environment:
       API_URL: http://api:8080
     labels: ["com.centurylinklabs.watchtower.enable=true"]
@@ -24,26 +15,17 @@ services:
 
   api:
     image: ghcr.io/chagasduarte/gerenciamento.webapi:latest
+    container_name: gerenciamento-api
     restart: unless-stopped
     environment:
-      Jwt__Key: ${JWT_KEY}
-      OAuth__GitHub__ClientId: ${GITHUB_CLIENT_ID}
-      OAuth__GitHub__ClientSecret: ${GITHUB_CLIENT_SECRET}
-      OAuth__GitHub__RedirectUri: https://${SITE_ADDRESS}/api/auth/callback/github
-      Frontend__Url: https://${SITE_ADDRESS}
+      Jwt__Key: ${JWT_KEY:?defina JWT_KEY}
+      OAuth__GitHub__ClientId: ${GITHUB_CLIENT_ID:?defina GITHUB_CLIENT_ID}
+      OAuth__GitHub__ClientSecret: ${GITHUB_CLIENT_SECRET:?defina GITHUB_CLIENT_SECRET}
+      OAuth__GitHub__RedirectUri: ${SITE_URL:?defina SITE_URL}/api/auth/callback/github
+      Frontend__Url: ${SITE_URL}
     volumes:
       - api_data:/data
     labels: ["com.centurylinklabs.watchtower.enable=true"]
 
-  # Atualiza front/api sozinho quando o CI publica uma imagem nova no GHCR.
-  watchtower:
-    image: containrrr/watchtower
-    restart: unless-stopped
-    command: --label-enable --cleanup --interval 120
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - ${HOME}/.docker/config.json:/config.json:ro
-
 volumes:
-  caddy_data:
   api_data:
