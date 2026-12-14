@@ -2,7 +2,7 @@ using Contabilidade.Domain.Common;
 
 namespace Contabilidade.Domain.Users;
 
-/// <summary>Identidade do usuário em um provedor OAuth (ex.: Google).</summary>
+/// <summary>Identidade do usuário em um provedor OAuth (ex.: GitHub).</summary>
 public sealed record ExternalLogin
 {
     public string Provider { get; }

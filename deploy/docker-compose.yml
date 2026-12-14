@@ -27,9 +27,9 @@ services:
     restart: unless-stopped
     environment:
       Jwt__Key: ${JWT_KEY}
-      OAuth__Google__ClientId: ${GOOGLE_CLIENT_ID}
-      OAuth__Google__ClientSecret: ${GOOGLE_CLIENT_SECRET}
-      OAuth__Google__RedirectUri: https://${SITE_ADDRESS}/api/auth/callback/google
+      OAuth__GitHub__ClientId: ${GITHUB_CLIENT_ID}
+      OAuth__GitHub__ClientSecret: ${GITHUB_CLIENT_SECRET}
+      OAuth__GitHub__RedirectUri: https://${SITE_ADDRESS}/api/auth/callback/github
       Frontend__Url: https://${SITE_ADDRESS}
     volumes:
       - api_data:/data

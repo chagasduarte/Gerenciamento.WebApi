@@ -9,11 +9,11 @@ public sealed class JwtOptions
     public int ExpiresMinutes { get; set; } = 60 * 8;
 }
 
-public sealed class GoogleOAuthOptions
+public sealed class GitHubOAuthOptions
 {
-    public const string Section = "OAuth:Google";
+    public const string Section = "OAuth:GitHub";
     public string ClientId { get; set; } = "";
     public string ClientSecret { get; set; } = "";
-    /// <summary>URL registrada no Google. Deve apontar para /api/auth/callback/google.</summary>
+    /// <summary>URL registrada no GitHub. Deve apontar para /api/auth/callback/github.</summary>
     public string RedirectUri { get; set; } = "";
 }
