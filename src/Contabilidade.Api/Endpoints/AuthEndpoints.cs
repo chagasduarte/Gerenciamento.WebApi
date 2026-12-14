@@ -80,6 +80,22 @@ public static class AuthEndpoints
             return user is null ? Results.Unauthorized() : Results.Ok(user);
         }).RequireAuthorization();
 
+        g.MapPost("/register", async (RegisterRequest body, ClaimsPrincipal principal,
+            CompleteRegistration useCase, CancellationToken ct) =>
+        {
+            var sub = principal.FindFirstValue(ClaimTypes.NameIdentifier) ?? principal.FindFirstValue("sub");
+            if (!Guid.TryParse(sub, out var id)) return Results.Unauthorized();
+            try
+            {
+                var user = await useCase.ExecuteAsync(
+                    id, new RegisterCommand(body.Name, body.Email, body.Cpf, body.AcceptedTerms), ct);
+                return Results.Ok(user);
+            }
+            catch (ConflictException ex) { return Results.Conflict(new { error = ex.Message }); }
+            catch (AuthException) { return Results.Unauthorized(); }
+            catch (Contabilidade.Domain.Common.DomainException ex) { return Results.BadRequest(new { error = ex.Message }); }
+        }).RequireAuthorization();
+
         g.MapPost("/logout", (HttpContext http) =>
         {
             http.Response.Cookies.Delete(AccessCookie, new CookieOptions { Path = "/" });
@@ -95,3 +111,5 @@ public static class AuthEndpoints
     private static bool FixedEquals(string a, string b) =>
         CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(a), Encoding.UTF8.GetBytes(b));
 }
+
+public sealed record RegisterRequest(string Name, string Email, string Cpf, bool AcceptedTerms);

@@ -6,7 +6,6 @@ using Contabilidade.Infrastructure.Auth;
 using Contabilidade.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -55,7 +54,7 @@ var app = builder.Build();
 app.UseForwardedHeaders();
 
 using (var scope = app.Services.CreateScope())
-    scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreated();
+    await scope.ServiceProvider.GetRequiredService<AppDbContext>().MigrateAsync();
 
 app.UseAuthentication();
 app.UseAuthorization();

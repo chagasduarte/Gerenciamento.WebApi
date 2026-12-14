@@ -9,6 +9,7 @@ public static class DependencyInjection
     {
         s.AddScoped<CompleteOAuthLogin>();
         s.AddScoped<GetCurrentUser>();
+        s.AddScoped<CompleteRegistration>();
         return s;
     }
 }

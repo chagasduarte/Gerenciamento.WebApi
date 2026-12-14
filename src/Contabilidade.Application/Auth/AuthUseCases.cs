@@ -3,7 +3,7 @@ using Contabilidade.Domain.Users;
 
 namespace Contabilidade.Application.Auth;
 
-public sealed record UserDto(Guid Id, string Name, string Email, string? PictureUrl);
+public sealed record UserDto(Guid Id, string Name, string Email, string? PictureUrl, bool Registered);
 
 public sealed record LoginResult(AccessToken Token, UserDto User);
 
@@ -42,7 +42,7 @@ public sealed class CompleteOAuthLogin(
         return new LoginResult(token, ToDto(user));
     }
 
-    internal static UserDto ToDto(User u) => new(u.Id, u.Name, u.Email.Value, u.PictureUrl);
+    public static UserDto ToDto(User u) => new(u.Id, u.Name, u.Email.Value, u.PictureUrl, u.IsRegistered);
 }
 
 public sealed class GetCurrentUser(IUserRepository users)
@@ -50,6 +50,28 @@ public sealed class GetCurrentUser(IUserRepository users)
     public async Task<UserDto?> ExecuteAsync(Guid id, CancellationToken ct)
     {
         var user = await users.GetByIdAsync(id, ct);
-        return user is null ? null : new UserDto(user.Id, user.Name, user.Email.Value, user.PictureUrl);
+        return user is null ? null : CompleteOAuthLogin.ToDto(user);
+    }
+}
+
+public sealed record RegisterCommand(string Name, string Email, string Cpf, bool AcceptedTerms);
+
+/// <summary>Conflito de unicidade (ex.: CPF já cadastrado).</summary>
+public sealed class ConflictException(string message) : Exception(message);
+
+public sealed class CompleteRegistration(IUserRepository users, IClock clock)
+{
+    public async Task<UserDto> ExecuteAsync(Guid userId, RegisterCommand cmd, CancellationToken ct)
+    {
+        var user = await users.GetByIdAsync(userId, ct) ?? throw new AuthException("Usuário não encontrado.");
+        var cpf = Cpf.Create(cmd.Cpf);
+        var email = Email.Create(cmd.Email);
+
+        if (await users.CpfInUseAsync(cpf, userId, ct))
+            throw new ConflictException("CPF já cadastrado.");
+
+        user.CompleteRegistration(cmd.Name, email, cpf, cmd.AcceptedTerms, clock.UtcNow);
+        await users.SaveChangesAsync(ct);
+        return CompleteOAuthLogin.ToDto(user);
     }
 }

@@ -10,6 +10,11 @@ public sealed class User : Entity<Guid>, IAggregateRoot
     public ExternalLogin Login { get; private set; } = default!;
     public DateTime CreatedAt { get; private set; }
     public DateTime LastLoginAt { get; private set; }
+    public Cpf? Cpf { get; private set; }
+    public DateTime? TermsAcceptedAt { get; private set; }
+    public DateTime? RegisteredAt { get; private set; }
+
+    public bool IsRegistered => RegisteredAt is not null;
 
     private User() { }
 
@@ -33,9 +38,27 @@ public sealed class User : Entity<Guid>, IAggregateRoot
 
     public void RegisterLogin(Email email, string name, string? pictureUrl, DateTime now)
     {
-        Email = email;
-        if (!string.IsNullOrWhiteSpace(name)) Name = name.Trim();
+        // Depois do cadastro, nome e e-mail pertencem ao usuário e não são sobrescritos pelo provedor.
+        if (!IsRegistered)
+        {
+            Email = email;
+            if (!string.IsNullOrWhiteSpace(name)) Name = name.Trim();
+        }
         PictureUrl = pictureUrl;
         LastLoginAt = now;
+    }
+
+    public void CompleteRegistration(string name, Email email, Cpf cpf, bool acceptedTerms, DateTime now)
+    {
+        if (IsRegistered) throw new DomainException("Cadastro já concluído.");
+        if (string.IsNullOrWhiteSpace(name) || name.Trim().Length < 3)
+            throw new DomainException("Informe seu nome completo.");
+        if (!acceptedTerms) throw new DomainException("É necessário aceitar os termos.");
+
+        Name = name.Trim();
+        Email = email;
+        Cpf = cpf;
+        TermsAcceptedAt = now;
+        RegisteredAt = now;
     }
 }
