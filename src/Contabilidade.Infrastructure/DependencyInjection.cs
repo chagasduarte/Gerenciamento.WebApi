@@ -1,4 +1,5 @@
 using Contabilidade.Application.Abstractions;
+using Contabilidade.Domain.Cards;
 using Contabilidade.Domain.Users;
 using Contabilidade.Infrastructure.Auth;
 using Contabilidade.Infrastructure.Persistence;
@@ -18,6 +19,7 @@ public static class DependencyInjection
         s.AddDbContext<AppDbContext>(o =>
             o.UseSqlite(config.GetConnectionString("Default") ?? "Data Source=contabilidade.db"));
         s.AddScoped<IUserRepository, UserRepository>();
+        s.AddScoped<ICardRepository, CardRepository>();
 
         s.AddSingleton<IClock, SystemClock>();
         s.AddSingleton<ITokenService, JwtTokenService>();

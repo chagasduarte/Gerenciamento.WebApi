@@ -59,5 +59,6 @@ using (var scope = app.Services.CreateScope())
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapAuth();
+app.MapCards();
 
 app.Run();

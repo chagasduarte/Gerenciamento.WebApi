@@ -1,3 +1,4 @@
+using Contabilidade.Domain.Cards;
 using Contabilidade.Domain.Users;
 using Microsoft.EntityFrameworkCore;
 
@@ -6,9 +7,19 @@ namespace Contabilidade.Infrastructure.Persistence;
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
     public DbSet<User> Users => Set<User>();
+    public DbSet<Card> Cards => Set<Card>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
+        b.Entity<Card>(e =>
+        {
+            e.ToTable("cards");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(60).IsRequired();
+            e.Property(x => x.Limit).HasPrecision(12, 2);
+            e.HasIndex(x => x.UserId);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
         b.Entity<User>(e =>
         {
             e.ToTable("users");
