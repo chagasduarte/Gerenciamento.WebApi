@@ -33,6 +33,9 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                     b.Property<int>("InvoiceDay")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("LegacyId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<decimal>("Limit")
                         .HasPrecision(12, 2)
                         .HasColumnType("TEXT");
@@ -49,7 +52,74 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("UserId");
 
+                    b.HasIndex("UserId", "LegacyId")
+                        .IsUnique();
+
                     b.ToTable("cards", (string)null);
+                });
+
+            modelBuilder.Entity("Contabilidade.Domain.Transactions.Transaction", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("CardId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("InstallmentGroupId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("InstallmentNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("InstallmentTotal")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("LegacyId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateOnly>("PaymentDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CardId");
+
+                    b.HasIndex("UserId", "Date");
+
+                    b.HasIndex("UserId", "LegacyId")
+                        .IsUnique();
+
+                    b.ToTable("transactions", (string)null);
                 });
 
             modelBuilder.Entity("Contabilidade.Domain.Users.User", b =>
@@ -122,6 +192,20 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Contabilidade.Domain.Cards.Card", b =>
                 {
+                    b.HasOne("Contabilidade.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Contabilidade.Domain.Transactions.Transaction", b =>
+                {
+                    b.HasOne("Contabilidade.Domain.Cards.Card", null)
+                        .WithMany()
+                        .HasForeignKey("CardId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("Contabilidade.Domain.Users.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")

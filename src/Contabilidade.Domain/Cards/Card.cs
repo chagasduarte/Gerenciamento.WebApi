@@ -12,6 +12,8 @@ public sealed class Card : Entity<Guid>, IAggregateRoot
     public int InvoiceDay { get; private set; }
     /// <summary>Dia do mês do vencimento (`dia_vencimento`, opcional).</summary>
     public int? DueDay { get; private set; }
+    /// <summary>Id no sistema antigo (`cartoes.id`); permite reimportar sem duplicar.</summary>
+    public int? LegacyId { get; private set; }
     public DateTime CreatedAt { get; private set; }
 
     private Card() { }
@@ -22,6 +24,8 @@ public sealed class Card : Entity<Guid>, IAggregateRoot
         card.Apply(name, limit, invoiceDay, dueDay);
         return card;
     }
+
+    public void LinkLegacy(int legacyId) => LegacyId = legacyId;
 
     public void Update(string? name, decimal limit, int invoiceDay, int? dueDay) =>
         Apply(name, limit, invoiceDay, dueDay);

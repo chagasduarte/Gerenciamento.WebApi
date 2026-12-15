@@ -1,0 +1,45 @@
+using Contabilidade.Application.Abstractions;
+using Contabilidade.Domain.Users;
+using Contabilidade.Infrastructure.Persistence;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+
+namespace Contabilidade.Tests;
+
+/// <summary>SQLite em memória com as migrações reais aplicadas.</summary>
+public sealed class TestDb : IDisposable
+{
+    private readonly SqliteConnection _conn = new("DataSource=:memory:");
+    public AppDbContext Db { get; }
+    public UserRepository Users { get; }
+    public CardRepository Cards { get; }
+    public TransactionRepository Transactions { get; }
+    public FixedClock Clock { get; } = new();
+
+    public TestDb()
+    {
+        _conn.Open();
+        Db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_conn).Options);
+        Db.Database.Migrate();
+        Users = new UserRepository(Db);
+        Cards = new CardRepository(Db);
+        Transactions = new TransactionRepository(Db);
+    }
+
+    public async Task<User> AddRegisteredUserAsync(string email = "chagas@example.com", string cpf = "529.982.247-25")
+    {
+        var user = User.RegisterFromExternalLogin(
+            ExternalLogin.Create("github", Guid.NewGuid().ToString()), Email.Create(email), "Chagas", null, Clock.UtcNow);
+        user.CompleteRegistration("Chagas Duarte", Email.Create(email), Cpf.Create(cpf), true, Clock.UtcNow);
+        await Users.AddAsync(user, default);
+        await Users.SaveChangesAsync(default);
+        return user;
+    }
+
+    public void Dispose() { Db.Dispose(); _conn.Dispose(); }
+}
+
+public sealed class FixedClock : IClock
+{
+    public DateTime UtcNow { get; } = new(2026, 12, 15, 12, 0, 0, DateTimeKind.Utc);
+}

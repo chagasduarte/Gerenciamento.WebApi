@@ -1,5 +1,7 @@
 using Contabilidade.Application.Auth;
 using Contabilidade.Application.Cards;
+using Contabilidade.Application.Dashboard;
+using Contabilidade.Application.Legacy;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Contabilidade.Application;
@@ -14,6 +16,9 @@ public static class DependencyInjection
         s.AddScoped<ListCards>();
         s.AddScoped<CreateCard>();
         s.AddScoped<UpdateCard>();
+        s.AddScoped<GetYearProjection>();
+        s.AddScoped<GetInstallmentTimeline>();
+        s.AddScoped<ImportLegacyData>();
         return s;
     }
 }

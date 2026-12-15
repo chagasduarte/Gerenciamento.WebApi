@@ -1,4 +1,5 @@
 using System.Text;
+using Contabilidade.Api.Commands;
 using Contabilidade.Api.Endpoints;
 using Contabilidade.Application;
 using Contabilidade.Infrastructure;
@@ -56,9 +57,14 @@ app.UseForwardedHeaders();
 using (var scope = app.Services.CreateScope())
     await scope.ServiceProvider.GetRequiredService<AppDbContext>().MigrateAsync();
 
+if (args.Length > 0 && args[0] == LegacyImportCommand.Name)
+    return await LegacyImportCommand.RunAsync(app.Services, args[1..]);
+
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapAuth();
 app.MapCards();
+app.MapDashboard();
 
 app.Run();
+return 0;

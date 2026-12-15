@@ -1,0 +1,69 @@
+using Contabilidade.Domain.Common;
+
+namespace Contabilidade.Domain.Transactions;
+
+public enum TransactionType { Income, Expense }
+public enum TransactionStatus { Paid, Pending }
+
+/// <summary>Uma parcela de uma compra parcelada.</summary>
+public sealed record Installment(Guid GroupId, int Number, int Total);
+
+/// <summary>Lançamento financeiro (equivale à tabela `transacoes` do sistema antigo).</summary>
+public sealed class Transaction : Entity<Guid>, IAggregateRoot
+{
+    public Guid UserId { get; private set; }
+    public TransactionType Type { get; private set; }
+    public string Description { get; private set; } = default!;
+    public decimal Amount { get; private set; }
+    public DateOnly Date { get; private set; }
+    public DateOnly PaymentDate { get; private set; }
+    public TransactionStatus Status { get; private set; }
+    public Guid? CardId { get; private set; }
+    public Guid? InstallmentGroupId { get; private set; }
+    public int? InstallmentNumber { get; private set; }
+    public int? InstallmentTotal { get; private set; }
+    /// <summary>Id no sistema antigo; permite reimportar sem duplicar.</summary>
+    public int? LegacyId { get; private set; }
+    public DateTime CreatedAt { get; private set; }
+
+    private Transaction() { }
+
+    /// <summary>Compras no cartão contam na data do pagamento da fatura; as demais, na data do lançamento.</summary>
+    public DateOnly EffectiveDate => CardId is null ? Date : PaymentDate;
+
+    public decimal SignedAmount => Type == TransactionType.Income ? Amount : -Amount;
+
+    public static Transaction Create(
+        Guid userId, TransactionType type, string? description, decimal amount,
+        DateOnly date, DateOnly? paymentDate, TransactionStatus status,
+        Guid? cardId, Installment? installment, int? legacyId, DateTime now)
+    {
+        description = description?.Trim();
+        if (string.IsNullOrEmpty(description) || description.Length > 200)
+            throw new DomainException("Informe a descrição (até 200 caracteres).");
+        if (amount <= 0 || amount > 1_000_000_000m)
+            throw new DomainException("O valor deve ser maior que zero.");
+        if (!Enum.IsDefined(type) || !Enum.IsDefined(status))
+            throw new DomainException("Tipo ou status inválido.");
+        if (installment is { Number: < 1 } or { Total: < 1 } || installment is not null && installment.Number > installment.Total)
+            throw new DomainException("Parcela inválida.");
+
+        return new Transaction
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            Type = type,
+            Description = description,
+            Amount = decimal.Round(amount, 2),
+            Date = date,
+            PaymentDate = paymentDate ?? date,
+            Status = status,
+            CardId = cardId,
+            InstallmentGroupId = installment?.GroupId,
+            InstallmentNumber = installment?.Number,
+            InstallmentTotal = installment?.Total,
+            LegacyId = legacyId,
+            CreatedAt = now
+        };
+    }
+}

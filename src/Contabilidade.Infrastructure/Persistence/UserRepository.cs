@@ -8,6 +8,9 @@ public sealed class UserRepository(AppDbContext db) : IUserRepository
     public Task<User?> GetByIdAsync(Guid id, CancellationToken ct) =>
         db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
 
+    public Task<User?> GetByEmailAsync(Email email, CancellationToken ct) =>
+        db.Users.FirstOrDefaultAsync(u => u.Email == email, ct);
+
     public Task<User?> GetByExternalLoginAsync(ExternalLogin login, CancellationToken ct) =>
         db.Users.FirstOrDefaultAsync(
             u => u.Login.Provider == login.Provider && u.Login.Subject == login.Subject, ct);
