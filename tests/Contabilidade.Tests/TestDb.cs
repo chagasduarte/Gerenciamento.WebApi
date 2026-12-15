@@ -14,6 +14,7 @@ public sealed class TestDb : IDisposable
     public UserRepository Users { get; }
     public CardRepository Cards { get; }
     public CategoryRepository Categories { get; }
+    public BudgetRepository Budgets { get; }
     public TransactionRepository Transactions { get; }
     public FixedClock Clock { get; } = new();
 
@@ -25,6 +26,7 @@ public sealed class TestDb : IDisposable
         Users = new UserRepository(Db);
         Cards = new CardRepository(Db);
         Categories = new CategoryRepository(Db);
+        Budgets = new BudgetRepository(Db);
         Transactions = new TransactionRepository(Db);
     }
 

@@ -24,7 +24,7 @@ public class ImportLegacyTests
 
     private static LegacyExport Parse(string json) => JsonSerializer.Deserialize<LegacyExport>(json)!;
 
-    private static ImportLegacyData Importer(TestDb t) => new(t.Users, t.Cards, t.Transactions, t.Categories, t.Clock);
+    private static ImportLegacyData Importer(TestDb t) => new(t.Users, t.Cards, t.Transactions, t.Categories, t.Budgets, t.Clock);
 
     [Fact]
     public async Task Vincula_ao_usuario_novo_pelo_email_e_reaproveita_o_cartao_ja_cadastrado()

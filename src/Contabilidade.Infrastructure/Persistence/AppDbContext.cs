@@ -1,4 +1,5 @@
 using Contabilidade.Domain.Cards;
+using Contabilidade.Domain.Budgets;
 using Contabilidade.Domain.Categories;
 using Contabilidade.Domain.Transactions;
 using Contabilidade.Domain.Users;
@@ -13,6 +14,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Category> Categories => Set<Category>();
     public DbSet<Subcategory> Subcategories => Set<Subcategory>();
     public DbSet<Transaction> Transactions => Set<Transaction>();
+    public DbSet<Budget> Budgets => Set<Budget>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -93,6 +95,20 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.HasOne<Card>().WithMany().HasForeignKey(x => x.CardId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne<Category>().WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne<Subcategory>().WithMany().HasForeignKey(x => x.SubcategoryId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        b.Entity<Budget>(e =>
+        {
+            e.ToTable("budgets");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Type).HasConversion<string>().HasMaxLength(10);
+            e.Property(x => x.Amount).HasPrecision(14, 2);
+            e.HasIndex(x => new { x.UserId, x.Month });
+            e.HasIndex(x => new { x.UserId, x.LegacyId }).IsUnique();
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            // Apagar a categoria (ou a subcategoria) leva o orçamento dela junto.
+            e.HasOne<Category>().WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Subcategory>().WithMany().HasForeignKey(x => x.SubcategoryId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<User>(e =>

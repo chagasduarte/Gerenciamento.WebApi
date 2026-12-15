@@ -13,6 +13,9 @@ SELECT json_build_object(
   'subcategories', (SELECT COALESCE(json_agg(s ORDER BY s.id), '[]'::json)
             FROM (SELECT id, idcategoria, nome, icone, cor, userid FROM subcategoria
                   WHERE userid IS NULL OR userid = :uid) s),
+  'budgets', (SELECT COALESCE(json_agg(p ORDER BY p.id), '[]'::json)
+            FROM (SELECT id, categoriaid, subcategoriaid, valor, tipo, data
+                  FROM planejamento WHERE userid = :uid) p),
   'transactions', (SELECT COALESCE(json_agg(t ORDER BY t.id), '[]'::json)
             FROM (SELECT id, tipo, descricao, valor, data, status, cartaoid, pagamento,
                          parcela_grupo_id, parcela_numero, parcela_total, idcategoria, idsubcategoria

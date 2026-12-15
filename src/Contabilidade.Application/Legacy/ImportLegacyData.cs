@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Contabilidade.Application.Abstractions;
+using Contabilidade.Domain.Budgets;
 using Contabilidade.Domain.Cards;
 using Contabilidade.Domain.Categories;
 using Contabilidade.Domain.Common;
@@ -52,16 +53,25 @@ public sealed record LegacyTransaction(
     [property: JsonPropertyName("idcategoria")] int? IdCategoria = null,
     [property: JsonPropertyName("idsubcategoria")] int? IdSubcategoria = null);
 
+public sealed record LegacyBudget(
+    [property: JsonPropertyName("id")] int Id,
+    [property: JsonPropertyName("categoriaid")] int CategoriaId,
+    [property: JsonPropertyName("subcategoriaid")] int? SubcategoriaId,
+    [property: JsonPropertyName("valor")] decimal Valor,
+    [property: JsonPropertyName("tipo")] string? Tipo,
+    [property: JsonPropertyName("data")] DateOnly Data);
+
 public sealed record LegacyExport(
     [property: JsonPropertyName("user")] LegacyUser User,
     [property: JsonPropertyName("cards")] List<LegacyCard> Cards,
     [property: JsonPropertyName("transactions")] List<LegacyTransaction> Transactions,
     [property: JsonPropertyName("categories")] List<LegacyCategory>? Categories = null,
-    [property: JsonPropertyName("subcategories")] List<LegacySubcategory>? Subcategories = null);
+    [property: JsonPropertyName("subcategories")] List<LegacySubcategory>? Subcategories = null,
+    [property: JsonPropertyName("budgets")] List<LegacyBudget>? Budgets = null);
 
 public sealed record ImportSummary(
     int CardsCreated, int CardsLinked, int TransactionsImported, int TransactionsSkipped,
-    int CategoriesCreated = 0, int SubcategoriesCreated = 0, int TransactionsCategorized = 0);
+    int CategoriesCreated = 0, int SubcategoriesCreated = 0, int TransactionsCategorized = 0, int BudgetsImported = 0);
 
 /// <summary>
 /// Vincula os dados do usuário do sistema antigo ao usuário novo (casado por e-mail) e importa cartões e
@@ -69,7 +79,7 @@ public sealed record ImportSummary(
 /// </summary>
 public sealed class ImportLegacyData(
     IUserRepository users, ICardRepository cards, ITransactionRepository transactions,
-    ICategoryRepository categories, IClock clock)
+    ICategoryRepository categories, IBudgetRepository budgets, IClock clock)
 {
     public async Task<ImportSummary> ExecuteAsync(LegacyExport data, string? emailOverride, CancellationToken ct)
     {
@@ -165,10 +175,28 @@ public sealed class ImportLegacyData(
                 status, cardId, installment, lt.Id, now, category, subcategory));
         }
 
+        // Orçamentos (planejamento): só os que ainda não foram importados.
+        var knownBudgets = await budgets.ImportedByLegacyIdAsync(user.Id, ct);
+        var budgetsAdded = 0;
+        foreach (var lb in data.Budgets ?? [])
+        {
+            if (knownBudgets.ContainsKey(lb.Id)) continue;
+            var categoryId = categoryIds.TryGetValue(lb.CategoriaId, out var bc)
+                ? bc : throw new DomainException($"Orçamento {lb.Id}: categoria {lb.CategoriaId} não encontrada na exportação.");
+            Guid? subId = null;
+            if (lb.SubcategoriaId is { } ls)
+                subId = subcategoryIds.TryGetValue(ls, out var bs)
+                    ? bs : throw new DomainException($"Orçamento {lb.Id}: subcategoria {ls} não encontrada na exportação.");
+            var income = lb.Tipo?.ToLowerInvariant() is "receita" or "entrada";
+            await budgets.AddAsync(Budget.Create(user.Id, categoryId, subId,
+                income ? CategoryType.Income : CategoryType.Expense, lb.Valor, lb.Data, lb.Id, now), ct);
+            budgetsAdded++;
+        }
+
         await transactions.AddRangeAsync(toAdd, ct);
         await transactions.SaveChangesAsync(ct); // um único commit: tudo ou nada
         return new ImportSummary(created, linked, toAdd.Count, skipped,
-            categoriesCreated, subcategoriesCreated, categorized + toAdd.Count(t => t.CategoryId is not null));
+            categoriesCreated, subcategoriesCreated, categorized + toAdd.Count(t => t.CategoryId is not null), budgetsAdded);
     }
 
     private async Task<(Dictionary<int, Guid> Ids, int Created)> ImportCategories(
