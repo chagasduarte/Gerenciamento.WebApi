@@ -16,6 +16,9 @@ SELECT json_build_object(
   'budgets', (SELECT COALESCE(json_agg(p ORDER BY p.id), '[]'::json)
             FROM (SELECT id, categoriaid, subcategoriaid, valor, tipo, data
                   FROM planejamento WHERE userid = :uid) p),
+  'goals', (SELECT COALESCE(json_agg(o ORDER BY o.id), '[]'::json)
+            FROM (SELECT id, nome, tipo, valor_objetivo, valor_mensal, valor_acumulado, data_final
+                  FROM objetivos WHERE usuario_id = :uid) o),
   'transactions', (SELECT COALESCE(json_agg(t ORDER BY t.id), '[]'::json)
             FROM (SELECT id, tipo, descricao, valor, data, status, cartaoid, pagamento,
                          parcela_grupo_id, parcela_numero, parcela_total, idcategoria, idsubcategoria

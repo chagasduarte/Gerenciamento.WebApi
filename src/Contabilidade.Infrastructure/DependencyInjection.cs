@@ -1,5 +1,6 @@
 using Contabilidade.Application.Abstractions;
 using Contabilidade.Domain.Budgets;
+using Contabilidade.Domain.Goals;
 using Contabilidade.Domain.Loans;
 using Contabilidade.Domain.Cards;
 using Contabilidade.Domain.Categories;
@@ -28,6 +29,7 @@ public static class DependencyInjection
         s.AddScoped<ITransactionRepository, TransactionRepository>();
         s.AddScoped<IBudgetRepository, BudgetRepository>();
         s.AddScoped<ILoanRepository, LoanRepository>();
+        s.AddScoped<IGoalRepository, GoalRepository>();
 
         s.AddSingleton<IClock, SystemClock>();
         s.AddSingleton<ITokenService, JwtTokenService>();

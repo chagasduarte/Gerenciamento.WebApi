@@ -36,6 +36,7 @@ public static class LegacyImportCommand
             Console.WriteLine($"Cartões: {summary.CardsCreated} criados, {summary.CardsLinked} vinculados a existentes.");
             Console.WriteLine($"Categorias: {summary.CategoriesCreated} criadas; subcategorias: {summary.SubcategoriesCreated} criadas.");
             Console.WriteLine($"Orçamentos: {summary.BudgetsImported} importados.");
+            Console.WriteLine($"Objetivos: {summary.GoalsImported} importados.");
             Console.WriteLine($"Lançamentos: {summary.TransactionsImported} importados, {summary.TransactionsSkipped} já existiam; {summary.TransactionsCategorized} com categoria.");
             return 0;
         }

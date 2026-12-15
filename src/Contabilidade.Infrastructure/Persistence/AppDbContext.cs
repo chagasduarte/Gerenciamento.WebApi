@@ -1,5 +1,6 @@
 using Contabilidade.Domain.Cards;
 using Contabilidade.Domain.Budgets;
+using Contabilidade.Domain.Goals;
 using Contabilidade.Domain.Loans;
 using Contabilidade.Domain.Categories;
 using Contabilidade.Domain.Transactions;
@@ -17,6 +18,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Transaction> Transactions => Set<Transaction>();
     public DbSet<Budget> Budgets => Set<Budget>();
     public DbSet<Loan> Loans => Set<Loan>();
+    public DbSet<Goal> Goals => Set<Goal>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -111,6 +113,21 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             // Apagar a categoria (ou a subcategoria) leva o orçamento dela junto.
             e.HasOne<Category>().WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Subcategory>().WithMany().HasForeignKey(x => x.SubcategoryId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<Goal>(e =>
+        {
+            e.ToTable("goals");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Name).HasMaxLength(255).IsRequired();
+            e.Property(x => x.Type).HasMaxLength(50).IsRequired();
+            e.Property(x => x.TargetAmount).HasPrecision(14, 2);
+            e.Property(x => x.MonthlyPlan).HasPrecision(14, 2);
+            e.Property(x => x.SavedAmount).HasPrecision(14, 2);
+            e.HasIndex(x => x.UserId);
+            e.HasIndex(x => new { x.UserId, x.LegacyId }).IsUnique();
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<Loan>(e =>
