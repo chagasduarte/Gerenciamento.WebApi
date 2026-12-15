@@ -11,6 +11,22 @@ public sealed class TransactionRepository(AppDbContext db) : ITransactionReposit
             .Where(t => t.UserId == userId && (t.Date <= until || t.PaymentDate <= until))
             .ToListAsync(ct);
 
+    public async Task<List<Transaction>> ListMonthAsync(Guid userId, int year, int month, CancellationToken ct)
+    {
+        var start = new DateOnly(year, month, 1);
+        var end = start.AddMonths(1).AddDays(-1);
+        var found = await db.Transactions.AsNoTracking()
+            .Where(t => t.UserId == userId
+                && ((t.Date >= start && t.Date <= end) || (t.PaymentDate >= start && t.PaymentDate <= end)))
+            .ToListAsync(ct);
+        return found.Where(t => t.EffectiveDate >= start && t.EffectiveDate <= end).ToList();
+    }
+
+    public Task<Transaction?> GetAsync(Guid id, Guid userId, CancellationToken ct) =>
+        db.Transactions.FirstOrDefaultAsync(t => t.Id == id && t.UserId == userId, ct);
+
+    public void Remove(Transaction transaction) => db.Transactions.Remove(transaction);
+
     public async Task<Dictionary<int, Transaction>> ImportedByLegacyIdAsync(Guid userId, CancellationToken ct) =>
         (await db.Transactions.Where(t => t.UserId == userId && t.LegacyId != null).ToListAsync(ct))
             .ToDictionary(t => t.LegacyId!.Value);

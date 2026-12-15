@@ -4,6 +4,11 @@ public interface ITransactionRepository
 {
     /// <summary>Lançamentos do usuário que podem ter data efetiva até <paramref name="until"/>.</summary>
     Task<List<Transaction>> ListUntilAsync(Guid userId, DateOnly until, CancellationToken ct);
+    /// <summary>Lançamentos cuja data efetiva cai no mês (a consulta é conservadora; o refinamento é em memória).</summary>
+    Task<List<Transaction>> ListMonthAsync(Guid userId, int year, int month, CancellationToken ct);
+    /// <summary>Um lançamento do usuário, rastreado para alteração.</summary>
+    Task<Transaction?> GetAsync(Guid id, Guid userId, CancellationToken ct);
+    void Remove(Transaction transaction);
     /// <summary>Lançamentos já importados, por id antigo (rastreados, para poderem ser atualizados).</summary>
     Task<Dictionary<int, Transaction>> ImportedByLegacyIdAsync(Guid userId, CancellationToken ct);
     Task AddRangeAsync(IEnumerable<Transaction> transactions, CancellationToken ct);

@@ -35,6 +35,37 @@ public sealed class Transaction : Entity<Guid>, IAggregateRoot
 
     public decimal SignedAmount => Type == TransactionType.Income ? Amount : -Amount;
 
+    /// <summary>Compras no cartão são alteradas pela fatura, não pela lista de lançamentos.</summary>
+    public bool IsReadOnly => CardId is not null;
+
+    /// <summary>Edita um lançamento avulso ou uma parcela (como no original, só este item muda).</summary>
+    public void Update(TransactionType type, string? description, decimal amount, DateOnly date,
+        TransactionStatus status, Guid? categoryId, Guid? subcategoryId)
+    {
+        EnsureEditable();
+        var valid = Create(UserId, type, description, amount, date, null, status, null, null, null, CreatedAt, categoryId, subcategoryId);
+        Type = valid.Type;
+        Description = valid.Description;
+        Amount = valid.Amount;
+        Date = date;
+        PaymentDate = date;
+        Status = status;
+        CategoryId = categoryId;
+        SubcategoryId = subcategoryId;
+    }
+
+    /// <summary>Baixa: marca como pago ou recebido.</summary>
+    public void MarkPaid()
+    {
+        EnsureEditable();
+        Status = TransactionStatus.Paid;
+    }
+
+    public void EnsureEditable()
+    {
+        if (IsReadOnly) throw new DomainException("Compras no cartão são alteradas pela fatura do cartão.");
+    }
+
     public void SetCategory(Guid? categoryId, Guid? subcategoryId)
     {
         CategoryId = categoryId;

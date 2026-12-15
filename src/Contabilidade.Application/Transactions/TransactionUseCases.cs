@@ -1,0 +1,226 @@
+using Contabilidade.Application.Abstractions;
+using Contabilidade.Application.Common;
+using Contabilidade.Domain.Cards;
+using Contabilidade.Domain.Categories;
+using Contabilidade.Domain.Common;
+using Contabilidade.Domain.Transactions;
+using Contabilidade.Domain.Users;
+
+namespace Contabilidade.Application.Transactions;
+
+public sealed record TransactionDto(
+    Guid Id, string Type, string Description, decimal Amount, DateOnly Date, string Status,
+    Guid? CardId, string? CardName, Guid? InstallmentGroupId, int? InstallmentNumber, int? InstallmentTotal,
+    Guid? CategoryId, Guid? SubcategoryId, string? Category, bool IsReadOnly);
+
+/// <summary>Totais do mês inteiro (não dependem dos filtros da tela). Saídas incluem o cartão.</summary>
+public sealed record TransactionTotalsDto(
+    decimal Income, decimal IncomePaid, decimal IncomePending,
+    decimal Expense, decimal ExpensePaid, decimal ExpensePending,
+    decimal Card, decimal CardPaid, decimal CardPending, int PendingCount);
+
+public sealed record TransactionListDto(IReadOnlyList<TransactionDto> Items, TransactionTotalsDto Totals);
+
+/// <param name="Installments">Quantidade de parcelas (só para saídas); 1 ou nulo = à vista.</param>
+/// <param name="InstallmentAmount">Valor de cada parcela; se omitido, é o total dividido pela quantidade.</param>
+public sealed record CreateTransactionCommand(
+    string Type, string Description, decimal Amount, DateOnly Date, string? Status,
+    Guid? CategoryId, Guid? SubcategoryId, Guid? CardId, int? Installments, decimal? InstallmentAmount);
+
+public sealed record UpdateTransactionCommand(
+    string Type, string Description, decimal Amount, DateOnly Date, string Status,
+    Guid? CategoryId, Guid? SubcategoryId);
+
+internal sealed class TransactionContext(
+    ITransactionRepository transactions, ICategoryRepository categories, ICardRepository cards)
+{
+    public static TransactionType ParseType(string? v) =>
+        Enum.TryParse<TransactionType>(v, true, out var t) && Enum.IsDefined(t)
+            ? t : throw new DomainException("Tipo deve ser entrada ou saída.");
+
+    public static TransactionStatus ParseStatus(string? v) =>
+        Enum.TryParse<TransactionStatus>(v, true, out var s) && Enum.IsDefined(s)
+            ? s : throw new DomainException("Situação deve ser pendente ou pago.");
+
+    /// <summary>A categoria deve ser do usuário ou padrão; a subcategoria deve pertencer a ela.</summary>
+    public async Task ValidateCategoryAsync(Guid userId, Guid? categoryId, Guid? subcategoryId, CancellationToken ct)
+    {
+        if (categoryId is null)
+        {
+            if (subcategoryId is not null) throw new DomainException("Informe a categoria da subcategoria.");
+            return;
+        }
+        var cat = await categories.GetCategoryAsync(categoryId.Value, ct);
+        if (cat is null || (cat.UserId is not null && cat.UserId != userId))
+            throw new DomainException("Categoria inválida.");
+        if (subcategoryId is null) return;
+        var sub = await categories.GetSubcategoryAsync(subcategoryId.Value, ct);
+        if (sub is null || sub.CategoryId != categoryId || (sub.UserId is not null && sub.UserId != userId))
+            throw new DomainException("Subcategoria inválida para esta categoria.");
+    }
+
+    public async Task<Card> GetCardAsync(Guid userId, Guid cardId, CancellationToken ct) =>
+        await cards.GetAsync(cardId, userId, ct) ?? throw new DomainException("Cartão inválido.");
+
+    public async Task<Transaction> GetAsync(Guid userId, Guid id, CancellationToken ct) =>
+        await transactions.GetAsync(id, userId, ct) ?? throw new NotFoundException("Lançamento não encontrado.");
+}
+
+public sealed class ListMonthTransactions(
+    ITransactionRepository transactions, ICategoryRepository categories, ICardRepository cards, IUserRepository users)
+{
+    public async Task<TransactionListDto> ExecuteAsync(Guid userId, int year, int month, CancellationToken ct)
+    {
+        if (year is < 2000 or > 2100) throw new DomainException("Ano inválido.");
+        if (month is < 1 or > 12) throw new DomainException("Mês inválido.");
+        await UserGuard.EnsureRegisteredAsync(users, userId, ct);
+
+        var list = await transactions.ListMonthAsync(userId, year, month, ct);
+        var categoryNames = (await categories.ListVisibleAsync(userId, ct)).ToDictionary(c => c.Id, c => c.Name);
+        var subNames = (await categories.ListSubcategoriesVisibleAsync(userId, ct)).ToDictionary(s => s.Id, s => s.Name);
+        var cardNames = (await cards.ListByUserAsync(userId, ct)).ToDictionary(c => c.Id, c => c.Name);
+
+        string? LabelOf(Transaction t) =>
+            t.SubcategoryId is { } s && subNames.TryGetValue(s, out var sn) ? sn
+            : t.CategoryId is { } c && categoryNames.TryGetValue(c, out var cn) ? cn : null;
+
+        var items = list
+            .OrderByDescending(t => t.Date).ThenByDescending(t => t.CreatedAt)
+            .Select(t => new TransactionDto(
+                t.Id, t.Type.ToString(), t.Description, t.Amount, t.Date, t.Status.ToString(),
+                t.CardId, t.CardId is { } id && cardNames.TryGetValue(id, out var n) ? n : null,
+                t.InstallmentGroupId, t.InstallmentNumber, t.InstallmentTotal,
+                t.CategoryId, t.SubcategoryId, LabelOf(t), t.IsReadOnly))
+            .ToList();
+
+        decimal Sum(Func<Transaction, bool> where) => list.Where(where).Sum(t => t.Amount);
+        bool Inc(Transaction t) => t.Type == TransactionType.Income;
+        bool Exp(Transaction t) => t.Type == TransactionType.Expense;
+        bool Paid(Transaction t) => t.Status == TransactionStatus.Paid;
+        bool Card(Transaction t) => Exp(t) && t.CardId is not null;
+
+        var totals = new TransactionTotalsDto(
+            Sum(Inc), Sum(t => Inc(t) && Paid(t)), Sum(t => Inc(t) && !Paid(t)),
+            Sum(Exp), Sum(t => Exp(t) && Paid(t)), Sum(t => Exp(t) && !Paid(t)),
+            Sum(Card), Sum(t => Card(t) && Paid(t)), Sum(t => Card(t) && !Paid(t)),
+            list.Count(t => !Paid(t)));
+        return new TransactionListDto(items, totals);
+    }
+}
+
+public sealed class CreateTransaction(
+    ITransactionRepository transactions, ICategoryRepository categories, ICardRepository cards,
+    IUserRepository users, IClock clock)
+{
+    private const int MaxInstallments = 420;
+
+    public async Task<IReadOnlyList<TransactionDto>> ExecuteAsync(Guid userId, CreateTransactionCommand cmd, CancellationToken ct)
+    {
+        await UserGuard.EnsureRegisteredAsync(users, userId, ct);
+        var ctx = new TransactionContext(transactions, categories, cards);
+
+        var type = TransactionContext.ParseType(cmd.Type);
+        var count = cmd.Installments ?? 1;
+        if (count is < 1 or > MaxInstallments) throw new DomainException("Quantidade de parcelas inválida.");
+        if (type == TransactionType.Income && (count > 1 || cmd.CardId is not null))
+            throw new DomainException("Só saídas podem ser parceladas ou pagas no cartão.");
+
+        await ctx.ValidateCategoryAsync(userId, cmd.CategoryId, cmd.SubcategoryId, ct);
+        var card = cmd.CardId is { } cardId ? await ctx.GetCardAsync(userId, cardId, ct) : null;
+
+        // No cartão e nas parcelas, tudo nasce pendente; à vista vale a situação escolhida (padrão: pendente).
+        var status = card is not null || count > 1
+            ? TransactionStatus.Pending
+            : cmd.Status is null ? TransactionStatus.Pending : TransactionContext.ParseStatus(cmd.Status);
+
+        var perInstallment = decimal.Round(cmd.Amount / count, 2);
+        if (count > 1 && cmd.InstallmentAmount is { } informed && Math.Abs(perInstallment - informed) > 0.05m)
+            throw new DomainException("Valor das parcelas não confere com o valor total.");
+        var installmentValue = count > 1 ? cmd.InstallmentAmount ?? perInstallment : cmd.Amount;
+
+        var groupId = count > 1 ? Guid.NewGuid() : (Guid?)null;
+        var created = new List<Transaction>(count);
+        for (var i = 0; i < count; i++)
+        {
+            var date = AddMonthsClamped(cmd.Date, i);
+            created.Add(Transaction.Create(
+                userId, type, cmd.Description, installmentValue, date,
+                card is null ? null : InvoiceDate(date, card.InvoiceDay),
+                status, card?.Id,
+                groupId is null ? null : new Installment(groupId.Value, i + 1, count),
+                null, clock.UtcNow, cmd.CategoryId, cmd.SubcategoryId));
+        }
+
+        await transactions.AddRangeAsync(created, ct);
+        await transactions.SaveChangesAsync(ct);
+        return await ToDtos(userId, created, card, ct);
+    }
+
+    /// <summary>Mesmo dia nos meses seguintes; em meses mais curtos, o último dia.</summary>
+    internal static DateOnly AddMonthsClamped(DateOnly date, int months)
+    {
+        var first = new DateOnly(date.Year, date.Month, 1).AddMonths(months);
+        return new DateOnly(first.Year, first.Month, Math.Min(date.Day, DateTime.DaysInMonth(first.Year, first.Month)));
+    }
+
+    /// <summary>Compra a partir do dia de fechamento cai na fatura do mês seguinte (regra do original).</summary>
+    internal static DateOnly InvoiceDate(DateOnly purchase, int invoiceDay)
+    {
+        var month = new DateOnly(purchase.Year, purchase.Month, 1);
+        if (purchase.Day >= invoiceDay) month = month.AddMonths(1);
+        return new DateOnly(month.Year, month.Month, Math.Min(invoiceDay, DateTime.DaysInMonth(month.Year, month.Month)));
+    }
+
+    private async Task<IReadOnlyList<TransactionDto>> ToDtos(Guid userId, List<Transaction> list, Card? card, CancellationToken ct)
+    {
+        var subs = (await categories.ListSubcategoriesVisibleAsync(userId, ct)).ToDictionary(s => s.Id, s => s.Name);
+        var cats = (await categories.ListVisibleAsync(userId, ct)).ToDictionary(c => c.Id, c => c.Name);
+        return list.Select(t => new TransactionDto(
+            t.Id, t.Type.ToString(), t.Description, t.Amount, t.Date, t.Status.ToString(),
+            t.CardId, card?.Name, t.InstallmentGroupId, t.InstallmentNumber, t.InstallmentTotal,
+            t.CategoryId, t.SubcategoryId,
+            t.SubcategoryId is { } s && subs.TryGetValue(s, out var sn) ? sn
+                : t.CategoryId is { } c && cats.TryGetValue(c, out var cn) ? cn : null,
+            t.IsReadOnly)).ToList();
+    }
+}
+
+public sealed class UpdateTransaction(
+    ITransactionRepository transactions, ICategoryRepository categories, ICardRepository cards, IUserRepository users)
+{
+    public async Task ExecuteAsync(Guid userId, Guid id, UpdateTransactionCommand cmd, CancellationToken ct)
+    {
+        await UserGuard.EnsureRegisteredAsync(users, userId, ct);
+        var ctx = new TransactionContext(transactions, categories, cards);
+        var tx = await ctx.GetAsync(userId, id, ct);
+        await ctx.ValidateCategoryAsync(userId, cmd.CategoryId, cmd.SubcategoryId, ct);
+        tx.Update(TransactionContext.ParseType(cmd.Type), cmd.Description, cmd.Amount, cmd.Date,
+            TransactionContext.ParseStatus(cmd.Status), cmd.CategoryId, cmd.SubcategoryId);
+        await transactions.SaveChangesAsync(ct);
+    }
+}
+
+public sealed class SettleTransaction(
+    ITransactionRepository transactions, ICategoryRepository categories, ICardRepository cards, IUserRepository users)
+{
+    public async Task ExecuteAsync(Guid userId, Guid id, CancellationToken ct)
+    {
+        await UserGuard.EnsureRegisteredAsync(users, userId, ct);
+        var tx = await new TransactionContext(transactions, categories, cards).GetAsync(userId, id, ct);
+        tx.MarkPaid();
+        await transactions.SaveChangesAsync(ct);
+    }
+}
+
+public sealed class DeleteTransaction(
+    ITransactionRepository transactions, ICategoryRepository categories, ICardRepository cards, IUserRepository users)
+{
+    public async Task ExecuteAsync(Guid userId, Guid id, CancellationToken ct)
+    {
+        await UserGuard.EnsureRegisteredAsync(users, userId, ct);
+        var tx = await new TransactionContext(transactions, categories, cards).GetAsync(userId, id, ct);
+        tx.EnsureEditable();
+        transactions.Remove(tx);
+        await transactions.SaveChangesAsync(ct);
+    }
+}
