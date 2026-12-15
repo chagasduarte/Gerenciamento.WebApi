@@ -64,6 +64,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapAuth();
 app.MapCards();
+app.MapCategories();
 app.MapDashboard();
 
 app.Run();

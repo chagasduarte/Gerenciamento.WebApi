@@ -1,4 +1,5 @@
 using Contabilidade.Application.Common;
+using Contabilidade.Domain.Categories;
 using Contabilidade.Domain.Common;
 using Contabilidade.Domain.Transactions;
 using Contabilidade.Domain.Users;
@@ -41,7 +42,7 @@ public sealed class GetYearProjection(ITransactionRepository transactions, IUser
 
 
 public sealed record ExpenseItemDto(Guid Id, string Description, decimal Amount, DateOnly Date, string Status,
-    string Origin, string OriginLabel, int? InstallmentNumber, int? InstallmentTotal);
+    string Origin, string OriginLabel, int? InstallmentNumber, int? InstallmentTotal, string? Category);
 
 /// <param name="CurrentBalance">Saldo liquidado (pagos) até o fim do mês corrente.</param>
 /// <param name="ProjectedBalance">Saldo atual + entradas pendentes − saídas pendentes do mês escolhido.</param>
@@ -51,7 +52,8 @@ public sealed record MonthSummaryDto(
     IReadOnlyList<ExpenseItemDto> Expenses);
 
 /// <summary>Resumo de um mês: receitas, despesas, pendências, saldo projetado e a lista de despesas.</summary>
-public sealed class GetMonthSummary(ITransactionRepository transactions, IUserRepository users)
+public sealed class GetMonthSummary(
+    ITransactionRepository transactions, IUserRepository users, ICategoryRepository categories)
 {
     public async Task<MonthSummaryDto> ExecuteAsync(Guid userId, int year, int month, DateOnly today, CancellationToken ct)
     {
@@ -75,11 +77,19 @@ public sealed class GetMonthSummary(ITransactionRepository transactions, IUserRe
         var expenses = Sum(TransactionType.Expense);
         var pendingExpenses = Sum(TransactionType.Expense, TransactionStatus.Pending);
 
+        // Rótulo como no original: subcategoria, senão categoria; sem nenhuma, a tela mostra "Geral".
+        var categoryNames = (await categories.ListVisibleAsync(userId, ct)).ToDictionary(c => c.Id, c => c.Name);
+        var subcategoryNames = (await categories.ListSubcategoriesVisibleAsync(userId, ct)).ToDictionary(c => c.Id, c => c.Name);
+        string? LabelOf(Transaction t) =>
+            t.SubcategoryId is { } s && subcategoryNames.TryGetValue(s, out var sn) ? sn
+            : t.CategoryId is { } c && categoryNames.TryGetValue(c, out var cn) ? cn
+            : null;
+
         var items = inMonth.Where(t => t.Type == TransactionType.Expense)
             .OrderByDescending(t => t.Date).ThenByDescending(t => t.CreatedAt)
             .Select(t => new ExpenseItemDto(t.Id, t.Description, t.Amount, t.Date, t.Status.ToString(),
                 t.CardId is null ? "Account" : "Card", t.CardId is null ? "Conta Corrente" : "Cartão",
-                t.InstallmentNumber, t.InstallmentTotal))
+                t.InstallmentNumber, t.InstallmentTotal, LabelOf(t)))
             .ToList();
 
         return new MonthSummaryDto(currentBalance, income, pendingIncome, expenses, pendingExpenses,

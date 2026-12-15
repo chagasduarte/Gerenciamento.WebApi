@@ -13,6 +13,7 @@ public sealed class TestDb : IDisposable
     public AppDbContext Db { get; }
     public UserRepository Users { get; }
     public CardRepository Cards { get; }
+    public CategoryRepository Categories { get; }
     public TransactionRepository Transactions { get; }
     public FixedClock Clock { get; } = new();
 
@@ -23,6 +24,7 @@ public sealed class TestDb : IDisposable
         Db.Database.Migrate();
         Users = new UserRepository(Db);
         Cards = new CardRepository(Db);
+        Categories = new CategoryRepository(Db);
         Transactions = new TransactionRepository(Db);
     }
 

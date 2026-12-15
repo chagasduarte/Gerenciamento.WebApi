@@ -11,9 +11,9 @@ public sealed class TransactionRepository(AppDbContext db) : ITransactionReposit
             .Where(t => t.UserId == userId && (t.Date <= until || t.PaymentDate <= until))
             .ToListAsync(ct);
 
-    public async Task<HashSet<int>> LegacyIdsAsync(Guid userId, CancellationToken ct) =>
-        (await db.Transactions.Where(t => t.UserId == userId && t.LegacyId != null)
-            .Select(t => t.LegacyId!.Value).ToListAsync(ct)).ToHashSet();
+    public async Task<Dictionary<int, Transaction>> ImportedByLegacyIdAsync(Guid userId, CancellationToken ct) =>
+        (await db.Transactions.Where(t => t.UserId == userId && t.LegacyId != null).ToListAsync(ct))
+            .ToDictionary(t => t.LegacyId!.Value);
 
     public Task AddRangeAsync(IEnumerable<Transaction> transactions, CancellationToken ct) =>
         db.Transactions.AddRangeAsync(transactions, ct);

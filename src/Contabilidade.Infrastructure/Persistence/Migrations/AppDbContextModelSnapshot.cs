@@ -58,6 +58,346 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                     b.ToTable("cards", (string)null);
                 });
 
+            modelBuilder.Entity("Contabilidade.Domain.Categories.Category", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Color")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Icon")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("LegacyId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("UserId", "LegacyId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "Name", "Type")
+                        .IsUnique();
+
+                    b.ToTable("categories", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0001-000000000001"),
+                            Color = "#3880ff",
+                            CreatedAt = new DateTime(2026, 12, 15, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Icon = "restaurant-outline",
+                            LegacyId = 1,
+                            Name = "Alimentação",
+                            Type = "Expense"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0001-000000000002"),
+                            Color = "#3880ff",
+                            CreatedAt = new DateTime(2026, 12, 15, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Icon = "home-outline",
+                            LegacyId = 2,
+                            Name = "Moradia",
+                            Type = "Expense"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0001-000000000003"),
+                            Color = "#3880ff",
+                            CreatedAt = new DateTime(2026, 12, 15, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Icon = "car-outline",
+                            LegacyId = 3,
+                            Name = "Transporte",
+                            Type = "Expense"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0001-000000000004"),
+                            Color = "#3880ff",
+                            CreatedAt = new DateTime(2026, 12, 15, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Icon = "medkit-outline",
+                            LegacyId = 4,
+                            Name = "Saúde",
+                            Type = "Expense"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0001-000000000005"),
+                            Color = "#3880ff",
+                            CreatedAt = new DateTime(2026, 12, 15, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Icon = "school-outline",
+                            LegacyId = 5,
+                            Name = "Educação",
+                            Type = "Expense"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0001-000000000006"),
+                            Color = "#3880ff",
+                            CreatedAt = new DateTime(2026, 12, 15, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Icon = "game-controller-outline",
+                            LegacyId = 6,
+                            Name = "Lazer",
+                            Type = "Expense"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0001-000000000007"),
+                            Color = "#3880ff",
+                            CreatedAt = new DateTime(2026, 12, 15, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Icon = "cash-outline",
+                            LegacyId = 7,
+                            Name = "Salário",
+                            Type = "Expense"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0001-000000000008"),
+                            Color = "#3880ff",
+                            CreatedAt = new DateTime(2026, 12, 15, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Icon = "trending-up-outline",
+                            LegacyId = 8,
+                            Name = "Investimentos",
+                            Type = "Expense"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0001-000000000009"),
+                            Color = "#3880ff",
+                            CreatedAt = new DateTime(2026, 12, 15, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Icon = "ellipsis-horizontal-outline",
+                            LegacyId = 9,
+                            Name = "Outros",
+                            Type = "Expense"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0001-000000000010"),
+                            Color = "#3880ff",
+                            CreatedAt = new DateTime(2026, 12, 15, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Icon = "pricetag-outline",
+                            LegacyId = 10,
+                            Name = "salario",
+                            Type = "Expense"
+                        });
+                });
+
+            modelBuilder.Entity("Contabilidade.Domain.Categories.Subcategory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("CategoryId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Color")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Icon")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("LegacyId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CategoryId");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("UserId", "LegacyId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "CategoryId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("subcategories", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0002-000000000001"),
+                            CategoryId = new Guid("00000000-0000-0000-0001-000000000008"),
+                            Color = "#3880ff",
+                            CreatedAt = new DateTime(2026, 12, 15, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Icon = "bar-chart-outline",
+                            LegacyId = 1,
+                            Name = "Renda Fixa / Ações"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0002-000000000002"),
+                            CategoryId = new Guid("00000000-0000-0000-0001-000000000001"),
+                            Color = "#3880ff",
+                            CreatedAt = new DateTime(2026, 12, 15, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Icon = "fast-food-outline",
+                            LegacyId = 2,
+                            Name = "Restaurante / Delivery"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0002-000000000003"),
+                            CategoryId = new Guid("00000000-0000-0000-0001-000000000005"),
+                            Color = "#3880ff",
+                            CreatedAt = new DateTime(2026, 12, 15, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Icon = "book-outline",
+                            LegacyId = 3,
+                            Name = "Cursos & Livros"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0002-000000000004"),
+                            CategoryId = new Guid("00000000-0000-0000-0001-000000000002"),
+                            Color = "#3880ff",
+                            CreatedAt = new DateTime(2026, 12, 15, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Icon = "flash-outline",
+                            LegacyId = 4,
+                            Name = "Energia Elétrica"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0002-000000000005"),
+                            CategoryId = new Guid("00000000-0000-0000-0001-000000000004"),
+                            Color = "#3880ff",
+                            CreatedAt = new DateTime(2026, 12, 15, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Icon = "fitness-outline",
+                            LegacyId = 5,
+                            Name = "Consultas / Exames"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0002-000000000006"),
+                            CategoryId = new Guid("00000000-0000-0000-0001-000000000006"),
+                            Color = "#3880ff",
+                            CreatedAt = new DateTime(2026, 12, 15, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Icon = "film-outline",
+                            LegacyId = 6,
+                            Name = "Viagens & Cinema"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0002-000000000007"),
+                            CategoryId = new Guid("00000000-0000-0000-0001-000000000002"),
+                            Color = "#3880ff",
+                            CreatedAt = new DateTime(2026, 12, 15, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Icon = "wifi-outline",
+                            LegacyId = 7,
+                            Name = "Internet & TV"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0002-000000000008"),
+                            CategoryId = new Guid("00000000-0000-0000-0001-000000000001"),
+                            Color = "#3880ff",
+                            CreatedAt = new DateTime(2026, 12, 15, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Icon = "cart-outline",
+                            LegacyId = 8,
+                            Name = "Supermercado"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0002-000000000009"),
+                            CategoryId = new Guid("00000000-0000-0000-0001-000000000002"),
+                            Color = "#3880ff",
+                            CreatedAt = new DateTime(2026, 12, 15, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Icon = "key-outline",
+                            LegacyId = 9,
+                            Name = "Aluguel / Condomínio"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0002-000000000010"),
+                            CategoryId = new Guid("00000000-0000-0000-0001-000000000003"),
+                            Color = "#3880ff",
+                            CreatedAt = new DateTime(2026, 12, 15, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Icon = "speedometer-outline",
+                            LegacyId = 10,
+                            Name = "Combustível"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0002-000000000011"),
+                            CategoryId = new Guid("00000000-0000-0000-0001-000000000004"),
+                            Color = "#3880ff",
+                            CreatedAt = new DateTime(2026, 12, 15, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Icon = "bandage-outline",
+                            LegacyId = 11,
+                            Name = "Farmácia"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0002-000000000012"),
+                            CategoryId = new Guid("00000000-0000-0000-0001-000000000002"),
+                            Color = "#3880ff",
+                            CreatedAt = new DateTime(2026, 12, 15, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Icon = "water-outline",
+                            LegacyId = 12,
+                            Name = "Água & Saneamento"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0002-000000000013"),
+                            CategoryId = new Guid("00000000-0000-0000-0001-000000000007"),
+                            Color = "#3880ff",
+                            CreatedAt = new DateTime(2026, 12, 15, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Icon = "wallet-outline",
+                            LegacyId = 13,
+                            Name = "Salário Mensal"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0002-000000000014"),
+                            CategoryId = new Guid("00000000-0000-0000-0001-000000000003"),
+                            Color = "#3880ff",
+                            CreatedAt = new DateTime(2026, 12, 15, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Icon = "bus-outline",
+                            LegacyId = 14,
+                            Name = "Transporte Público / App"
+                        });
+                });
+
             modelBuilder.Entity("Contabilidade.Domain.Transactions.Transaction", b =>
                 {
                     b.Property<Guid>("Id")
@@ -69,6 +409,9 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<Guid?>("CardId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("CategoryId")
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime>("CreatedAt")
@@ -102,6 +445,9 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                         .HasMaxLength(10)
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("SubcategoryId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Type")
                         .IsRequired()
                         .HasMaxLength(10)
@@ -113,6 +459,10 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CardId");
+
+                    b.HasIndex("CategoryId");
+
+                    b.HasIndex("SubcategoryId");
 
                     b.HasIndex("UserId", "Date");
 
@@ -199,11 +549,43 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Contabilidade.Domain.Categories.Category", b =>
+                {
+                    b.HasOne("Contabilidade.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade);
+                });
+
+            modelBuilder.Entity("Contabilidade.Domain.Categories.Subcategory", b =>
+                {
+                    b.HasOne("Contabilidade.Domain.Categories.Category", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Contabilidade.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade);
+                });
+
             modelBuilder.Entity("Contabilidade.Domain.Transactions.Transaction", b =>
                 {
                     b.HasOne("Contabilidade.Domain.Cards.Card", null)
                         .WithMany()
                         .HasForeignKey("CardId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Contabilidade.Domain.Categories.Category", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Contabilidade.Domain.Categories.Subcategory", null)
+                        .WithMany()
+                        .HasForeignKey("SubcategoryId")
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Contabilidade.Domain.Users.User", null)

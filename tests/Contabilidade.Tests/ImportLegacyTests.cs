@@ -24,7 +24,7 @@ public class ImportLegacyTests
 
     private static LegacyExport Parse(string json) => JsonSerializer.Deserialize<LegacyExport>(json)!;
 
-    private static ImportLegacyData Importer(TestDb t) => new(t.Users, t.Cards, t.Transactions, t.Clock);
+    private static ImportLegacyData Importer(TestDb t) => new(t.Users, t.Cards, t.Transactions, t.Categories, t.Clock);
 
     [Fact]
     public async Task Vincula_ao_usuario_novo_pelo_email_e_reaproveita_o_cartao_ja_cadastrado()
@@ -111,5 +111,84 @@ public class ImportLegacyTests
 
         Assert.Equal(0, await t.Db.Transactions.CountAsync());   // nem a primeira linha válida entrou
         Assert.Equal(0, await t.Db.Cards.CountAsync());
+    }
+
+    // Dois lançamentos com categoria: um na categoria padrão 1 (Alimentação) + subcategoria padrão 8 (Supermercado),
+    // outro numa categoria e subcategoria criadas pelo usuário.
+    private const string JsonWithCategories = """
+    {
+      "user": { "id": 1, "email": "chagas@example.com", "nome": "Chagas" },
+      "cards": [],
+      "categories": [
+        { "id": 1, "nome": "Alimentação", "icone": "restaurant-outline", "cor": "#3880ff", "tipo": "despesa", "userid": null },
+        { "id": 11, "nome": "Salário", "icone": "pricetag-outline", "cor": "#2dd36f", "tipo": "receita", "userid": 1 }
+      ],
+      "subcategories": [
+        { "id": 8, "idcategoria": 1, "nome": "Supermercado", "icone": "cart-outline", "cor": "#3880ff", "userid": null },
+        { "id": 15, "idcategoria": 11, "nome": "Extra", "icone": "pricetag-inline", "cor": "#119732", "userid": 1 }
+      ],
+      "transactions": [
+        { "id": 20, "tipo": "saida", "descricao": "Feira", "valor": 80.00, "data": "2026-12-03", "status": "pago",
+          "cartaoid": null, "pagamento": "2026-12-03", "parcela_grupo_id": null, "parcela_numero": null, "parcela_total": null,
+          "idcategoria": 1, "idsubcategoria": 8 },
+        { "id": 21, "tipo": "entrada", "descricao": "Bônus", "valor": 900.00, "data": "2026-12-05", "status": "pago",
+          "cartaoid": null, "pagamento": "2026-12-05", "parcela_grupo_id": null, "parcela_numero": null, "parcela_total": null,
+          "idcategoria": 11, "idsubcategoria": 15 }
+      ]
+    }
+    """;
+
+    [Fact]
+    public async Task Importa_categorias_usando_as_padrao_do_sistema_e_criando_as_do_usuario()
+    {
+        using var t = new TestDb();
+        var user = await t.AddRegisteredUserAsync("chagas@example.com");
+
+        var summary = await Importer(t).ExecuteAsync(Parse(JsonWithCategories), null, default);
+
+        Assert.Equal(1, summary.CategoriesCreated);        // só "Salário" é do usuário; "Alimentação" já é padrão
+        Assert.Equal(1, summary.SubcategoriesCreated);     // "Extra"
+        Assert.Equal(2, summary.TransactionsCategorized);
+        var feira = t.Db.Transactions.Single(x => x.LegacyId == 20);
+        Assert.Equal(Contabilidade.Domain.Categories.SystemCatalog.CategoryId(1), feira.CategoryId);
+        Assert.Equal(Contabilidade.Domain.Categories.SystemCatalog.SubcategoryId(8), feira.SubcategoryId);
+        var bonus = t.Db.Transactions.Single(x => x.LegacyId == 21);
+        var salario = t.Db.Categories.Single(c => c.UserId == user.Id);
+        Assert.Equal(salario.Id, bonus.CategoryId);
+        Assert.Equal(Contabilidade.Domain.Categories.CategoryType.Income, salario.Type);
+        Assert.Equal("Extra", t.Db.Subcategories.Single(s => s.UserId == user.Id).Name);
+    }
+
+    [Fact]
+    public async Task Reimportar_completa_a_categoria_de_lancamentos_importados_antes_sem_duplicar()
+    {
+        using var t = new TestDb();
+        await t.AddRegisteredUserAsync("chagas@example.com");
+        // 1ª importação: exportação antiga, sem categorias.
+        var semCategorias = Parse(JsonWithCategories) with { Categories = null, Subcategories = null,
+            Transactions = Parse(JsonWithCategories).Transactions.Select(x => x with { IdCategoria = null, IdSubcategoria = null }).ToList() };
+        await Importer(t).ExecuteAsync(semCategorias, null, default);
+
+        var second = await Importer(t).ExecuteAsync(Parse(JsonWithCategories), null, default);
+        Assert.Equal(0, second.TransactionsImported);
+        Assert.Equal(2, second.TransactionsSkipped);
+        Assert.Equal(2, second.TransactionsCategorized);
+
+        var third = await Importer(t).ExecuteAsync(Parse(JsonWithCategories), null, default);   // idempotente
+        Assert.Equal(0, third.CategoriesCreated);
+        Assert.Equal(0, third.SubcategoriesCreated);
+        Assert.Equal(0, third.TransactionsCategorized);
+        Assert.Equal(1, t.Db.Categories.Count(c => c.UserId != null));
+    }
+
+    [Fact]
+    public async Task Referencia_a_categoria_ausente_na_exportacao_cancela_tudo()
+    {
+        using var t = new TestDb();
+        await t.AddRegisteredUserAsync("chagas@example.com");
+        var data = Parse(JsonWithCategories) with { Categories = [] , Subcategories = [] };
+
+        await Assert.ThrowsAsync<Contabilidade.Domain.Common.DomainException>(() => Importer(t).ExecuteAsync(data, null, default));
+        Assert.Empty(t.Db.Transactions);
     }
 }

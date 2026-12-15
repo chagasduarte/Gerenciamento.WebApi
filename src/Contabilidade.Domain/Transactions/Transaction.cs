@@ -19,6 +19,8 @@ public sealed class Transaction : Entity<Guid>, IAggregateRoot
     public DateOnly PaymentDate { get; private set; }
     public TransactionStatus Status { get; private set; }
     public Guid? CardId { get; private set; }
+    public Guid? CategoryId { get; private set; }
+    public Guid? SubcategoryId { get; private set; }
     public Guid? InstallmentGroupId { get; private set; }
     public int? InstallmentNumber { get; private set; }
     public int? InstallmentTotal { get; private set; }
@@ -33,10 +35,17 @@ public sealed class Transaction : Entity<Guid>, IAggregateRoot
 
     public decimal SignedAmount => Type == TransactionType.Income ? Amount : -Amount;
 
+    public void SetCategory(Guid? categoryId, Guid? subcategoryId)
+    {
+        CategoryId = categoryId;
+        SubcategoryId = subcategoryId;
+    }
+
     public static Transaction Create(
         Guid userId, TransactionType type, string? description, decimal amount,
         DateOnly date, DateOnly? paymentDate, TransactionStatus status,
-        Guid? cardId, Installment? installment, int? legacyId, DateTime now)
+        Guid? cardId, Installment? installment, int? legacyId, DateTime now,
+        Guid? categoryId = null, Guid? subcategoryId = null)
     {
         description = description?.Trim();
         if (string.IsNullOrEmpty(description) || description.Length > 200)
@@ -59,6 +68,8 @@ public sealed class Transaction : Entity<Guid>, IAggregateRoot
             PaymentDate = paymentDate ?? date,
             Status = status,
             CardId = cardId,
+            CategoryId = categoryId,
+            SubcategoryId = subcategoryId,
             InstallmentGroupId = installment?.GroupId,
             InstallmentNumber = installment?.Number,
             InstallmentTotal = installment?.Total,

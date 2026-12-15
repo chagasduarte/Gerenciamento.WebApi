@@ -1,5 +1,6 @@
 using Contabilidade.Application.Auth;
 using Contabilidade.Application.Cards;
+using Contabilidade.Application.Categories;
 using Contabilidade.Application.Dashboard;
 using Contabilidade.Application.Legacy;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,6 +19,13 @@ public static class DependencyInjection
         s.AddScoped<UpdateCard>();
         s.AddScoped<GetYearProjection>();
         s.AddScoped<GetMonthSummary>();
+        s.AddScoped<ListCategories>();
+        s.AddScoped<CreateCategory>();
+        s.AddScoped<UpdateCategory>();
+        s.AddScoped<DeleteCategory>();
+        s.AddScoped<CreateSubcategory>();
+        s.AddScoped<UpdateSubcategory>();
+        s.AddScoped<DeleteSubcategory>();
         s.AddScoped<ImportLegacyData>();
         return s;
     }

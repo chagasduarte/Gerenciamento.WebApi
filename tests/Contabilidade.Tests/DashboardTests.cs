@@ -79,7 +79,7 @@ public class DashboardTests
             Tx(u.Id, TransactionType.Expense, 200, "2027-02-25", TransactionStatus.Pending),
             Tx(u.Id, TransactionType.Expense, 999, "2027-03-05"));                             // outro mês
 
-        var s = await new GetMonthSummary(t.Transactions, t.Users)
+        var s = await new GetMonthSummary(t.Transactions, t.Users, t.Categories)
             .ExecuteAsync(u.Id, 2027, 2, new DateOnly(2027, 2, 10), default);
 
         Assert.Equal(6000, s.MonthIncome);
@@ -100,7 +100,7 @@ public class DashboardTests
         await t.Cards.AddAsync(card, default);
         await Save(t, Tx(u.Id, TransactionType.Expense, 80, "2027-01-20", cardId: card.Id, payment: "2027-02-07"));
 
-        var useCase = new GetMonthSummary(t.Transactions, t.Users);
+        var useCase = new GetMonthSummary(t.Transactions, t.Users, t.Categories);
         var s = await useCase.ExecuteAsync(u.Id, 2027, 2, new DateOnly(2027, 2, 10), default);
 
         Assert.Equal("Card", Assert.Single(s.Expenses).Origin);

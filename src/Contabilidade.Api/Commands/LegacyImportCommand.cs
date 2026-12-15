@@ -34,7 +34,8 @@ public static class LegacyImportCommand
 
             Console.WriteLine($"Usuário antigo #{data.User.Id} vinculado a {email ?? data.User.Email}.");
             Console.WriteLine($"Cartões: {summary.CardsCreated} criados, {summary.CardsLinked} vinculados a existentes.");
-            Console.WriteLine($"Lançamentos: {summary.TransactionsImported} importados, {summary.TransactionsSkipped} já existiam.");
+            Console.WriteLine($"Categorias: {summary.CategoriesCreated} criadas; subcategorias: {summary.SubcategoriesCreated} criadas.");
+            Console.WriteLine($"Lançamentos: {summary.TransactionsImported} importados, {summary.TransactionsSkipped} já existiam; {summary.TransactionsCategorized} com categoria.");
             return 0;
         }
         catch (Exception ex) when (ex is DomainException or JsonException)
