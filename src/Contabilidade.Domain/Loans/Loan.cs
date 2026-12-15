@@ -18,7 +18,8 @@ public sealed class LoanInstallment : Entity<Guid>
 
     private LoanInstallment() { }
 
-    internal LoanInstallment(Guid loanId, int number, DateOnly dueDate, decimal original, decimal principal, decimal interest)
+    internal LoanInstallment(Guid loanId, int number, DateOnly dueDate, decimal original, decimal principal, decimal interest,
+        InstallmentStatus status = InstallmentStatus.Pending)
     {
         Id = Guid.NewGuid();
         LoanId = loanId;
@@ -27,7 +28,7 @@ public sealed class LoanInstallment : Entity<Guid>
         OriginalAmount = original;
         PrincipalComponent = principal;
         InterestComponent = interest;
-        Status = InstallmentStatus.Pending;
+        Status = status;
     }
 
     internal void MarkPaid() => Status = InstallmentStatus.Paid;
@@ -72,6 +73,8 @@ public sealed class Loan : Entity<Guid>, IAggregateRoot
     public decimal MonthlyRate { get; private set; }
     public LoanStatus Status { get; private set; }
     public DateOnly ContractedAt { get; private set; }
+    /// <summary>Id (UUID) do contrato no sistema antigo; permite reimportar sem duplicar.</summary>
+    public Guid? LegacyId { get; private set; }
     public DateTime CreatedAt { get; private set; }
     public IReadOnlyList<LoanInstallment> Installments => _installments;
     public IReadOnlyList<LoanPayment> Payments => _payments;
@@ -127,6 +130,34 @@ public sealed class Loan : Entity<Guid>, IAggregateRoot
         return loan;
     }
 
+    /// <summary>Dados de uma parcela e de um pagamento vindos do sistema antigo.</summary>
+    public sealed record ImportedInstallment(Guid LegacyId, int Number, DateOnly DueDate, decimal Amount, decimal Principal, decimal Interest, bool Paid);
+    public sealed record ImportedPayment(Guid LegacyInstallmentId, DateOnly Date, decimal Paid, decimal Discount, decimal Penalty, string Method);
+
+    /// <summary>Recria um contrato do sistema antigo como ele estava (parcelas e pagamentos já existentes, sem recalcular).</summary>
+    public static Loan Import(Guid userId, Guid legacyId, string institution, decimal principal, decimal monthlyRate, bool paidOff,
+        DateOnly contractedAt, IEnumerable<ImportedInstallment> installments, IEnumerable<ImportedPayment> payments, DateTime now)
+    {
+        var loan = new Loan
+        {
+            Id = Guid.NewGuid(), UserId = userId, LegacyId = legacyId, Institution = institution.Trim(),
+            Principal = decimal.Round(principal, 2), MonthlyRate = decimal.Round(monthlyRate, 4),
+            Status = paidOff ? LoanStatus.PaidOff : LoanStatus.Active, ContractedAt = contractedAt, CreatedAt = now
+        };
+        var byLegacy = new Dictionary<Guid, LoanInstallment>();
+        foreach (var i in installments)
+        {
+            var created = new LoanInstallment(loan.Id, i.Number, i.DueDate, i.Amount, i.Principal, i.Interest,
+                i.Paid ? InstallmentStatus.Paid : InstallmentStatus.Pending);
+            loan._installments.Add(created);
+            byLegacy[i.LegacyId] = created;
+        }
+        foreach (var p in payments)
+            if (byLegacy.TryGetValue(p.LegacyInstallmentId, out var inst))
+                loan._payments.Add(new LoanPayment(loan.Id, inst.Id, p.Date, p.Paid, p.Discount, p.Penalty, p.Method));
+        return loan;
+    }
+
     /// <summary>Vencimento da parcela: mesmo dia dos meses seguintes, limitado ao último dia do mês (31/01 → 28/02).</summary>
     public static DateOnly DueDate(DateOnly first, int offset)
     {
@@ -168,6 +199,8 @@ public interface ILoanRepository
     Task<List<Loan>> ListAsync(Guid userId, CancellationToken ct);
     /// <summary>Contrato do usuário com parcelas e pagamentos, rastreado para alteração.</summary>
     Task<Loan?> GetAsync(Guid id, Guid userId, CancellationToken ct);
+    /// <summary>Ids antigos dos contratos já importados.</summary>
+    Task<HashSet<Guid>> ImportedLegacyIdsAsync(Guid userId, CancellationToken ct);
     Task AddAsync(Loan loan, CancellationToken ct);
     Task SaveChangesAsync(CancellationToken ct);
 }

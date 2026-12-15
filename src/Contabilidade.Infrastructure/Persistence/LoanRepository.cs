@@ -14,6 +14,9 @@ public sealed class LoanRepository(AppDbContext db) : ILoanRepository
         db.Loans.Include(l => l.Installments).Include(l => l.Payments)
             .FirstOrDefaultAsync(l => l.Id == id && l.UserId == userId, ct);
 
+    public async Task<HashSet<Guid>> ImportedLegacyIdsAsync(Guid userId, CancellationToken ct) =>
+        (await db.Loans.Where(l => l.UserId == userId && l.LegacyId != null).Select(l => l.LegacyId!.Value).ToListAsync(ct)).ToHashSet();
+
     public async Task AddAsync(Loan loan, CancellationToken ct) => await db.Loans.AddAsync(loan, ct);
     public Task SaveChangesAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
 }

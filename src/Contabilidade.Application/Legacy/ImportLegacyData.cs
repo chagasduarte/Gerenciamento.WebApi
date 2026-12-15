@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Contabilidade.Application.Abstractions;
 using Contabilidade.Domain.Budgets;
 using Contabilidade.Domain.Goals;
+using Contabilidade.Domain.Loans;
 using Contabilidade.Domain.Cards;
 using Contabilidade.Domain.Categories;
 using Contabilidade.Domain.Common;
@@ -71,6 +72,33 @@ public sealed record LegacyGoal(
     [property: JsonPropertyName("valor_acumulado")] decimal ValorAcumulado,
     [property: JsonPropertyName("data_final")] DateOnly DataFinal);
 
+public sealed record LegacyLoanInstallment(
+    [property: JsonPropertyName("id")] Guid Id,
+    [property: JsonPropertyName("installment_number")] int Number,
+    [property: JsonPropertyName("due_date")] string DueDate,
+    [property: JsonPropertyName("original_amount")] decimal OriginalAmount,
+    [property: JsonPropertyName("principal_component")] decimal PrincipalComponent,
+    [property: JsonPropertyName("interest_component")] decimal InterestComponent,
+    [property: JsonPropertyName("status")] string? Status);
+
+public sealed record LegacyLoanPayment(
+    [property: JsonPropertyName("installment_id")] Guid? InstallmentId,
+    [property: JsonPropertyName("payment_date")] string PaymentDate,
+    [property: JsonPropertyName("amount_paid")] decimal AmountPaid,
+    [property: JsonPropertyName("discount_amount")] decimal DiscountAmount,
+    [property: JsonPropertyName("penalty_interest")] decimal PenaltyInterest,
+    [property: JsonPropertyName("payment_method")] string? PaymentMethod);
+
+public sealed record LegacyLoan(
+    [property: JsonPropertyName("id")] Guid Id,
+    [property: JsonPropertyName("institution_name")] string InstitutionName,
+    [property: JsonPropertyName("principal_amount")] decimal PrincipalAmount,
+    [property: JsonPropertyName("monthly_interest_rate")] decimal MonthlyInterestRate,
+    [property: JsonPropertyName("status")] string? Status,
+    [property: JsonPropertyName("contracted_at")] string ContractedAt,
+    [property: JsonPropertyName("installments")] List<LegacyLoanInstallment> Installments,
+    [property: JsonPropertyName("payments")] List<LegacyLoanPayment> Payments);
+
 public sealed record LegacyExport(
     [property: JsonPropertyName("user")] LegacyUser User,
     [property: JsonPropertyName("cards")] List<LegacyCard> Cards,
@@ -78,11 +106,12 @@ public sealed record LegacyExport(
     [property: JsonPropertyName("categories")] List<LegacyCategory>? Categories = null,
     [property: JsonPropertyName("subcategories")] List<LegacySubcategory>? Subcategories = null,
     [property: JsonPropertyName("budgets")] List<LegacyBudget>? Budgets = null,
-    [property: JsonPropertyName("goals")] List<LegacyGoal>? Goals = null);
+    [property: JsonPropertyName("goals")] List<LegacyGoal>? Goals = null,
+    [property: JsonPropertyName("loans")] List<LegacyLoan>? Loans = null);
 
 public sealed record ImportSummary(
     int CardsCreated, int CardsLinked, int TransactionsImported, int TransactionsSkipped,
-    int CategoriesCreated = 0, int SubcategoriesCreated = 0, int TransactionsCategorized = 0, int BudgetsImported = 0, int GoalsImported = 0);
+    int CategoriesCreated = 0, int SubcategoriesCreated = 0, int TransactionsCategorized = 0, int BudgetsImported = 0, int GoalsImported = 0, int LoansImported = 0);
 
 /// <summary>
 /// Vincula os dados do usuário do sistema antigo ao usuário novo (casado por e-mail) e importa cartões e
@@ -90,7 +119,7 @@ public sealed record ImportSummary(
 /// </summary>
 public sealed class ImportLegacyData(
     IUserRepository users, ICardRepository cards, ITransactionRepository transactions,
-    ICategoryRepository categories, IBudgetRepository budgets, IGoalRepository goals, IClock clock)
+    ICategoryRepository categories, IBudgetRepository budgets, IGoalRepository goals, ILoanRepository loans, IClock clock)
 {
     public async Task<ImportSummary> ExecuteAsync(LegacyExport data, string? emailOverride, CancellationToken ct)
     {
@@ -215,10 +244,30 @@ public sealed class ImportLegacyData(
             goalsAdded++;
         }
 
+        // Empréstimos: contrato inteiro (parcelas e pagamentos) só se ainda não foi importado.
+        var knownLoans = await loans.ImportedLegacyIdsAsync(user.Id, ct);
+        var loansAdded = 0;
+        foreach (var ll in data.Loans ?? [])
+        {
+            if (knownLoans.Contains(ll.Id)) continue;
+            // O sistema antigo tratava taxa < 1 como fração (0,0185 = 1,85%) e >= 1 como percentual.
+            var rate = ll.MonthlyInterestRate is > 0 and < 1 ? ll.MonthlyInterestRate * 100m : ll.MonthlyInterestRate;
+            var installments = ll.Installments.Select(i => new Loan.ImportedInstallment(i.Id, i.Number, DateOnly.Parse(i.DueDate[..10]),
+                i.OriginalAmount, i.PrincipalComponent, i.InterestComponent,
+                string.Equals(i.Status, "PAID", StringComparison.OrdinalIgnoreCase))).ToList();
+            var payments = ll.Payments.Where(p => p.InstallmentId is not null).Select(p => new Loan.ImportedPayment(p.InstallmentId!.Value,
+                DateOnly.Parse(p.PaymentDate[..10]), p.AmountPaid, p.DiscountAmount, p.PenaltyInterest,
+                string.IsNullOrWhiteSpace(p.PaymentMethod) ? "Não informado" : p.PaymentMethod.Trim())).ToList();
+            await loans.AddAsync(Loan.Import(user.Id, ll.Id, ll.InstitutionName, ll.PrincipalAmount, rate,
+                string.Equals(ll.Status, "PAID_OFF", StringComparison.OrdinalIgnoreCase),
+                DateOnly.Parse(ll.ContractedAt[..10]), installments, payments, now), ct);
+            loansAdded++;
+        }
+
         await transactions.AddRangeAsync(toAdd, ct);
         await transactions.SaveChangesAsync(ct); // um único commit: tudo ou nada
         return new ImportSummary(created, linked, toAdd.Count, skipped,
-            categoriesCreated, subcategoriesCreated, categorized + toAdd.Count(t => t.CategoryId is not null), budgetsAdded, goalsAdded);
+            categoriesCreated, subcategoriesCreated, categorized + toAdd.Count(t => t.CategoryId is not null), budgetsAdded, goalsAdded, loansAdded);
     }
 
     private async Task<(Dictionary<int, Guid> Ids, int Created)> ImportCategories(

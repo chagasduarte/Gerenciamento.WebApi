@@ -510,6 +510,9 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("LegacyId")
+                        .HasColumnType("TEXT");
+
                     b.Property<decimal>("MonthlyRate")
                         .HasPrecision(8, 4)
                         .HasColumnType("TEXT");
@@ -529,6 +532,9 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("UserId");
+
+                    b.HasIndex("UserId", "LegacyId")
+                        .IsUnique();
 
                     b.ToTable("loans", (string)null);
                 });

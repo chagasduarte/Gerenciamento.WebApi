@@ -19,6 +19,24 @@ SELECT json_build_object(
   'goals', (SELECT COALESCE(json_agg(o ORDER BY o.id), '[]'::json)
             FROM (SELECT id, nome, tipo, valor_objetivo, valor_mensal, valor_acumulado, data_final
                   FROM objetivos WHERE usuario_id = :uid) o),
+  'loans', (SELECT COALESCE(json_agg(row_to_json(l) ORDER BY l.contracted_at), '[]'::json)
+            FROM (SELECT ln.id, ln.institution_name, ln.principal_amount, ln.monthly_interest_rate, ln.status,
+                         to_char(ln.contracted_at, 'YYYY-MM-DD') AS contracted_at,
+                         (SELECT COALESCE(json_agg(json_build_object(
+                                 'id', i.id, 'installment_number', i.installment_number,
+                                 'due_date', to_char(i.due_date, 'YYYY-MM-DD'), 'original_amount', i.original_amount,
+                                 'principal_component', i.principal_component, 'interest_component', i.interest_component,
+                                 'status', i.status) ORDER BY i.installment_number), '[]'::json)
+                            FROM loan_installments i WHERE i.loan_id = ln.id) AS installments,
+                         (SELECT COALESCE(json_agg(json_build_object(
+                                 'installment_id', p.installment_id, 'payment_date', to_char(p.payment_date, 'YYYY-MM-DD'),
+                                 'amount_paid', p.amount_paid, 'discount_amount', p.discount_amount,
+                                 'penalty_interest', p.penalty_interest, 'payment_method', p.payment_method)
+                                 ORDER BY p.payment_date), '[]'::json)
+                            FROM loan_payments p WHERE p.loan_id = ln.id) AS payments
+                  FROM loans ln
+                  -- O app antigo guardava o usuário como UUID derivado do id numérico (000...0001 para o id 1).
+                  WHERE ln.user_id = ('00000000-0000-0000-0000-' || lpad(:uid::text, 12, '0'))::uuid) l),
   'transactions', (SELECT COALESCE(json_agg(t ORDER BY t.id), '[]'::json)
             FROM (SELECT id, tipo, descricao, valor, data, status, cartaoid, pagamento,
                          parcela_grupo_id, parcela_numero, parcela_total, idcategoria, idsubcategoria

@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Contabilidade.Application.Legacy;
 using Contabilidade.Application.Loans;
 using Contabilidade.Application.Transactions;
 using Contabilidade.Domain.Common;
@@ -147,5 +149,37 @@ public class LoanTests
         await Assert.ThrowsAsync<NotFoundException>(() => Pay(t).ExecuteAsync(b.Id, loan.Loan.Id, loan.Installments[0].Id, new(0, 0, "PIX", null), default));
         Assert.Empty(await new ListLoans(t.Loans, t.Users).ExecuteAsync(b.Id, default));
         Assert.Single(await new ListLoans(t.Loans, t.Users).ExecuteAsync(a.Id, default));
+    }
+
+    [Fact]
+    public async Task Importacao_legada_traz_contrato_parcelas_e_pagamentos_uma_unica_vez()
+    {
+        using var t = new TestDb();
+        var u = await t.AddRegisteredUserAsync();
+        const string i1 = "11111111-1111-1111-1111-111111111111", i2 = "22222222-2222-2222-2222-222222222222";
+        var json = $$"""
+        {"user":{"id":1,"email":"{{u.Email.Value}}","nome":"x"},"cards":[],"transactions":[],
+         "loans":[{"id":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","institution_name":"Banco Antigo","principal_amount":1000.00,
+           "monthly_interest_rate":0.02,"status":"ACTIVE","contracted_at":"2026-03-10",
+           "installments":[
+             {"id":"{{i1}}","installment_number":1,"due_date":"2026-04-10","original_amount":520.00,"principal_component":500.00,"interest_component":20.00,"status":"PAID"},
+             {"id":"{{i2}}","installment_number":2,"due_date":"2026-05-10","original_amount":520.00,"principal_component":500.00,"interest_component":20.00,"status":"PENDING"}],
+           "payments":[{"installment_id":"{{i1}}","payment_date":"2026-04-09","amount_paid":500.00,"discount_amount":20.00,"penalty_interest":0,"payment_method":"PIX"}]}]}
+        """;
+        var importer = new ImportLegacyData(t.Users, t.Cards, t.Transactions, t.Categories, t.Budgets, t.Goals, t.Loans, t.Clock);
+        var data = JsonSerializer.Deserialize<LegacyExport>(json)!;
+
+        Assert.Equal(1, (await importer.ExecuteAsync(data, null, default)).LoansImported);
+        Assert.Equal(0, (await importer.ExecuteAsync(data, null, default)).LoansImported);
+
+        var summary = Assert.Single(await new ListLoans(t.Loans, t.Users).ExecuteAsync(u.Id, default));
+        Assert.Equal(2m, summary.MonthlyRate); // 0,02 (fração) → 2% a.m.
+        var loan = await new GetLoan(t.Loans, t.Users).ExecuteAsync(u.Id, summary.Id, default);
+        Assert.Equal(["Paid", "Pending"], loan.Installments.Select(i => i.Status));
+        Assert.Equal(500m, loan.TotalPaid);
+        Assert.Equal(20m, loan.TotalDiscounts);
+        Assert.Equal(520m, loan.RemainingBalance);
+        // A importação não cria lançamentos: os das parcelas pagas já vêm na importação de lançamentos.
+        Assert.Empty(await t.Transactions.ListMonthAsync(u.Id, 2026, 4, default));
     }
 }

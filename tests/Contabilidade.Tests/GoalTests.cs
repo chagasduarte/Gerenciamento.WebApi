@@ -125,7 +125,7 @@ public class GoalTests
         {"user":{"id":1,"email":"{{u.Email.Value}}","nome":"x"},"cards":[],"transactions":[],
          "goals":[{"id":7,"nome":"Reserva","tipo":"Reserva de emergência","valor_objetivo":6000.00,"valor_mensal":500.00,"valor_acumulado":1200.00,"data_final":"2027-06-30"}]}
         """;
-        var importer = new ImportLegacyData(t.Users, t.Cards, t.Transactions, t.Categories, t.Budgets, t.Goals, t.Clock);
+        var importer = new ImportLegacyData(t.Users, t.Cards, t.Transactions, t.Categories, t.Budgets, t.Goals, t.Loans, t.Clock);
         var data = JsonSerializer.Deserialize<LegacyExport>(json)!;
 
         Assert.Equal(1, (await importer.ExecuteAsync(data, null, default)).GoalsImported);

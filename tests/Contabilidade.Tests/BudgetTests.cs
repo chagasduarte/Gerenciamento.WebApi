@@ -116,7 +116,7 @@ public class BudgetTests
           "budgets": [ { "id": 7, "categoriaid": 1, "subcategoriaid": null, "valor": 800.00, "tipo": "despesa", "data": "2026-12-01" },
                        { "id": 8, "categoriaid": 1, "subcategoriaid": 1, "valor": 300.00, "tipo": "despesa", "data": "2026-12-01" } ] }
         """;
-        var importer = new ImportLegacyData(t.Users, t.Cards, t.Transactions, t.Categories, t.Budgets, t.Goals, t.Clock);
+        var importer = new ImportLegacyData(t.Users, t.Cards, t.Transactions, t.Categories, t.Budgets, t.Goals, t.Loans, t.Clock);
 
         var first = await importer.ExecuteAsync(JsonSerializer.Deserialize<LegacyExport>(json)!, null, default);
         var second = await importer.ExecuteAsync(JsonSerializer.Deserialize<LegacyExport>(json)!, null, default);
