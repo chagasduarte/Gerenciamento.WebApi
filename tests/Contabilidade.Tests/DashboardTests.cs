@@ -18,12 +18,12 @@ public class DashboardTests
     }
 
     [Fact]
-    public async Task Projecao_retorna_12_meses_e_acumulado_parte_do_saldo_dos_anos_anteriores()
+    public async Task Projecao_retorna_12_meses_e_acumulado_soma_so_o_proprio_ano()
     {
         using var t = new TestDb();
         var u = await t.AddRegisteredUserAsync();
         await Save(t,
-            Tx(u.Id, TransactionType.Income, 1000, "2026-11-05"),   // ano anterior: saldo inicial 1000 - 300
+            Tx(u.Id, TransactionType.Income, 1000, "2026-11-05"),   // ano anterior: nao entra no acumulado
             Tx(u.Id, TransactionType.Expense, 300, "2026-12-10"),
             Tx(u.Id, TransactionType.Income, 500, "2027-02-01"),
             Tx(u.Id, TransactionType.Expense, 200, "2027-02-15", TransactionStatus.Pending));
@@ -31,12 +31,12 @@ public class DashboardTests
         var months = await new GetYearProjection(t.Transactions, t.Users).ExecuteAsync(u.Id, 2027, default);
 
         Assert.Equal(12, months.Count);
-        Assert.Equal(700, months[0].Accumulated);                 // janeiro sem lançamentos mantém o saldo
+        Assert.Equal(0, months[0].Accumulated);                   // janeiro sem lançamentos
         Assert.Equal(500, months[1].Income);
         Assert.Equal(200, months[1].Expense);
         Assert.Equal(300, months[1].Balance);
-        Assert.Equal(1000, months[1].Accumulated);                // 700 + 300
-        Assert.Equal(1000, months[11].Accumulated);
+        Assert.Equal(300, months[1].Accumulated);
+        Assert.Equal(300, months[11].Accumulated);
     }
 
     [Fact]
@@ -68,24 +68,44 @@ public class DashboardTests
     }
 
     [Fact]
-    public async Task Calendario_agrupa_parcelas_por_compra_e_so_lista_o_ano_pedido()
+    public async Task Resumo_do_mes_soma_pendencias_e_projeta_o_saldo()
     {
         using var t = new TestDb();
         var u = await t.AddRegisteredUserAsync();
-        var g = Guid.NewGuid();
         await Save(t,
-            Tx(u.Id, TransactionType.Expense, 329.57m, "2026-12-01", description: "MacBook - Parcela", installment: new(g, 4, 12)),
-            Tx(u.Id, TransactionType.Expense, 329.57m, "2027-01-01", TransactionStatus.Pending, description: "MacBook - Parcela", installment: new(g, 5, 12)),
-            Tx(u.Id, TransactionType.Expense, 329.57m, "2027-02-01", TransactionStatus.Pending, description: "MacBook - Parcela", installment: new(g, 6, 12)),
-            Tx(u.Id, TransactionType.Expense, 50, "2027-02-01", description: "Mercado"));   // não é parcelado
+            Tx(u.Id, TransactionType.Income, 5000, "2027-02-01"),                              // pago
+            Tx(u.Id, TransactionType.Income, 1000, "2027-02-20", TransactionStatus.Pending),
+            Tx(u.Id, TransactionType.Expense, 300, "2027-02-05"),                              // pago
+            Tx(u.Id, TransactionType.Expense, 200, "2027-02-25", TransactionStatus.Pending),
+            Tx(u.Id, TransactionType.Expense, 999, "2027-03-05"));                             // outro mês
 
-        var plans = await new GetInstallmentTimeline(t.Transactions, t.Users).ExecuteAsync(u.Id, 2027, default);
+        var s = await new GetMonthSummary(t.Transactions, t.Users)
+            .ExecuteAsync(u.Id, 2027, 2, new DateOnly(2027, 2, 10), default);
 
-        var plan = Assert.Single(plans);
-        Assert.Equal("MacBook", plan.Description);
-        Assert.Equal(12, plan.TotalInstallments);
-        Assert.Equal([1, 2], plan.Payments.Select(p => p.Month));
-        Assert.All(plan.Payments, p => Assert.False(p.Paid));
+        Assert.Equal(6000, s.MonthIncome);
+        Assert.Equal(1000, s.PendingIncome);
+        Assert.Equal(500, s.MonthExpenses);
+        Assert.Equal(200, s.PendingExpenses);
+        Assert.Equal(4700, s.CurrentBalance);                  // pagos até o fim de fev: 5000 - 300
+        Assert.Equal(5500, s.ProjectedBalance);                // 4700 + 1000 - 200
+        Assert.Equal(["Pending", "Paid"], s.Expenses.Select(e => e.Status));   // data decrescente
+    }
+
+    [Fact]
+    public async Task Resumo_marca_origem_cartao_e_rejeita_mes_invalido()
+    {
+        using var t = new TestDb();
+        var u = await t.AddRegisteredUserAsync();
+        var card = Contabilidade.Domain.Cards.Card.Create(u.Id, "Inter", 1000, 1, 7, DateTime.UtcNow);
+        await t.Cards.AddAsync(card, default);
+        await Save(t, Tx(u.Id, TransactionType.Expense, 80, "2027-01-20", cardId: card.Id, payment: "2027-02-07"));
+
+        var useCase = new GetMonthSummary(t.Transactions, t.Users);
+        var s = await useCase.ExecuteAsync(u.Id, 2027, 2, new DateOnly(2027, 2, 10), default);
+
+        Assert.Equal("Card", Assert.Single(s.Expenses).Origin);
+        await Assert.ThrowsAsync<Contabilidade.Domain.Common.DomainException>(
+            () => useCase.ExecuteAsync(u.Id, 2027, 13, new DateOnly(2027, 2, 10), default));
     }
 
     [Fact]

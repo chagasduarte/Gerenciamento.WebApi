@@ -17,7 +17,7 @@ public static class DependencyInjection
         s.AddScoped<CreateCard>();
         s.AddScoped<UpdateCard>();
         s.AddScoped<GetYearProjection>();
-        s.AddScoped<GetInstallmentTimeline>();
+        s.AddScoped<GetMonthSummary>();
         s.AddScoped<ImportLegacyData>();
         return s;
     }

@@ -14,8 +14,12 @@ public static class DashboardEndpoints
         g.MapGet("/projection", (int? year, ClaimsPrincipal p, GetYearProjection useCase, CancellationToken ct) =>
             Run(p, async id => Results.Ok(await useCase.ExecuteAsync(id, year ?? DateTime.UtcNow.Year, ct))));
 
-        g.MapGet("/installments", (int? year, ClaimsPrincipal p, GetInstallmentTimeline useCase, CancellationToken ct) =>
-            Run(p, async id => Results.Ok(await useCase.ExecuteAsync(id, year ?? DateTime.UtcNow.Year, ct))));
+        g.MapGet("/summary", (int? year, int? month, ClaimsPrincipal p, GetMonthSummary useCase, CancellationToken ct) =>
+        {
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            return Run(p, async id => Results.Ok(
+                await useCase.ExecuteAsync(id, year ?? today.Year, month ?? today.Month, today, ct)));
+        });
     }
 
     private static async Task<IResult> Run(ClaimsPrincipal principal, Func<Guid, Task<IResult>> action)
