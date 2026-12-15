@@ -36,7 +36,7 @@ SELECT json_build_object(
                             FROM loan_payments p WHERE p.loan_id = ln.id) AS payments
                   FROM loans ln
                   -- O app antigo guardava o usuário como UUID derivado do id numérico (000...0001 para o id 1).
-                  WHERE ln.user_id = ('00000000-0000-0000-0000-' || lpad(:uid::text, 12, '0'))::uuid) l),
+                  WHERE ln.user_id::text = '00000000-0000-0000-0000-' || lpad(:uid::text, 12, '0')) l),
   'transactions', (SELECT COALESCE(json_agg(t ORDER BY t.id), '[]'::json)
             FROM (SELECT id, tipo, descricao, valor, data, status, cartaoid, pagamento,
                          parcela_grupo_id, parcela_numero, parcela_total, idcategoria, idsubcategoria
