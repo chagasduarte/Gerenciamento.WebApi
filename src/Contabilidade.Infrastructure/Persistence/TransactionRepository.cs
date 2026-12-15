@@ -22,6 +22,15 @@ public sealed class TransactionRepository(AppDbContext db) : ITransactionReposit
         return found.Where(t => t.EffectiveDate >= start && t.EffectiveDate <= end).ToList();
     }
 
+    public async Task<List<Transaction>> ListRangeAsync(Guid userId, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var found = await db.Transactions.AsNoTracking()
+            .Where(t => t.UserId == userId
+                && ((t.Date >= from && t.Date <= to) || (t.PaymentDate >= from && t.PaymentDate <= to)))
+            .ToListAsync(ct);
+        return found.Where(t => t.EffectiveDate >= from && t.EffectiveDate <= to).ToList();
+    }
+
     public Task<Transaction?> GetAsync(Guid id, Guid userId, CancellationToken ct) =>
         db.Transactions.FirstOrDefaultAsync(t => t.Id == id && t.UserId == userId, ct);
 

@@ -6,6 +6,8 @@ public interface ITransactionRepository
     Task<List<Transaction>> ListUntilAsync(Guid userId, DateOnly until, CancellationToken ct);
     /// <summary>Lançamentos cuja data efetiva cai no mês (a consulta é conservadora; o refinamento é em memória).</summary>
     Task<List<Transaction>> ListMonthAsync(Guid userId, int year, int month, CancellationToken ct);
+    /// <summary>Lançamentos cuja data efetiva cai no intervalo (inclusive nas duas pontas).</summary>
+    Task<List<Transaction>> ListRangeAsync(Guid userId, DateOnly from, DateOnly to, CancellationToken ct);
     /// <summary>Um lançamento do usuário, rastreado para alteração.</summary>
     Task<Transaction?> GetAsync(Guid id, Guid userId, CancellationToken ct);
     void Remove(Transaction transaction);
