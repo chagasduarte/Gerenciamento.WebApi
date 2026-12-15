@@ -1,0 +1,19 @@
+using Contabilidade.Domain.Loans;
+using Microsoft.EntityFrameworkCore;
+
+namespace Contabilidade.Infrastructure.Persistence;
+
+public sealed class LoanRepository(AppDbContext db) : ILoanRepository
+{
+    public async Task<List<Loan>> ListAsync(Guid userId, CancellationToken ct) =>
+        (await db.Loans.AsNoTracking().Where(l => l.UserId == userId).ToListAsync(ct))
+            // SQLite não ordena DateOnly/DateTime de forma confiável em SQL; ordena em memória.
+            .OrderByDescending(l => l.ContractedAt).ThenByDescending(l => l.CreatedAt).ToList();
+
+    public Task<Loan?> GetAsync(Guid id, Guid userId, CancellationToken ct) =>
+        db.Loans.Include(l => l.Installments).Include(l => l.Payments)
+            .FirstOrDefaultAsync(l => l.Id == id && l.UserId == userId, ct);
+
+    public async Task AddAsync(Loan loan, CancellationToken ct) => await db.Loans.AddAsync(loan, ct);
+    public Task SaveChangesAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
+}

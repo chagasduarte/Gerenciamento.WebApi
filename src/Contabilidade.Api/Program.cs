@@ -67,6 +67,7 @@ app.MapCards();
 app.MapCategories();
 app.MapTransactions();
 app.MapBudgets();
+app.MapLoans();
 app.MapDashboard();
 
 app.Run();

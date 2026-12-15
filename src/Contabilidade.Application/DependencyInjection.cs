@@ -1,5 +1,6 @@
 using Contabilidade.Application.Auth;
 using Contabilidade.Application.Budgets;
+using Contabilidade.Application.Loans;
 using Contabilidade.Application.Cards;
 using Contabilidade.Application.Categories;
 using Contabilidade.Application.Transactions;
@@ -37,6 +38,10 @@ public static class DependencyInjection
         s.AddScoped<CreateBudget>();
         s.AddScoped<UpdateBudget>();
         s.AddScoped<DeleteBudget>();
+        s.AddScoped<ListLoans>();
+        s.AddScoped<GetLoan>();
+        s.AddScoped<CreateLoan>();
+        s.AddScoped<PayLoanInstallment>();
         s.AddScoped<ImportLegacyData>();
         return s;
     }

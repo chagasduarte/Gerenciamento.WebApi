@@ -1,5 +1,6 @@
 using Contabilidade.Domain.Cards;
 using Contabilidade.Domain.Budgets;
+using Contabilidade.Domain.Loans;
 using Contabilidade.Domain.Categories;
 using Contabilidade.Domain.Transactions;
 using Contabilidade.Domain.Users;
@@ -15,6 +16,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Subcategory> Subcategories => Set<Subcategory>();
     public DbSet<Transaction> Transactions => Set<Transaction>();
     public DbSet<Budget> Budgets => Set<Budget>();
+    public DbSet<Loan> Loans => Set<Loan>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -109,6 +111,50 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             // Apagar a categoria (ou a subcategoria) leva o orçamento dela junto.
             e.HasOne<Category>().WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Subcategory>().WithMany().HasForeignKey(x => x.SubcategoryId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<Loan>(e =>
+        {
+            e.ToTable("loans");
+            e.HasKey(x => x.Id);
+            // Id gerado no domínio: sem isto o EF trata filho novo de agregado rastreado como já existente.
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Institution).HasMaxLength(120).IsRequired();
+            e.Property(x => x.Principal).HasPrecision(14, 2);
+            e.Property(x => x.MonthlyRate).HasPrecision(8, 4);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(10);
+            e.HasIndex(x => x.UserId);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.Installments).WithOne().HasForeignKey(x => x.LoanId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.Payments).WithOne().HasForeignKey(x => x.LoanId).OnDelete(DeleteBehavior.Cascade);
+            e.Navigation(x => x.Installments).UsePropertyAccessMode(PropertyAccessMode.Field);
+            e.Navigation(x => x.Payments).UsePropertyAccessMode(PropertyAccessMode.Field);
+        });
+
+        b.Entity<LoanInstallment>(e =>
+        {
+            e.ToTable("loan_installments");
+            e.HasKey(x => x.Id);
+            // Id gerado no domínio: sem isto o EF trata filho novo de agregado rastreado como já existente.
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.OriginalAmount).HasPrecision(14, 2);
+            e.Property(x => x.PrincipalComponent).HasPrecision(14, 2);
+            e.Property(x => x.InterestComponent).HasPrecision(14, 2);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(10);
+            e.HasIndex(x => new { x.LoanId, x.Number }).IsUnique();
+        });
+
+        b.Entity<LoanPayment>(e =>
+        {
+            e.ToTable("loan_payments");
+            e.HasKey(x => x.Id);
+            // Id gerado no domínio: sem isto o EF trata filho novo de agregado rastreado como já existente.
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.AmountPaid).HasPrecision(14, 2);
+            e.Property(x => x.DiscountAmount).HasPrecision(14, 2);
+            e.Property(x => x.PenaltyInterest).HasPrecision(14, 2);
+            e.Property(x => x.Method).HasMaxLength(30).IsRequired();
+            e.HasIndex(x => x.InstallmentId);
         });
 
         b.Entity<User>(e =>
