@@ -66,6 +66,7 @@ app.MapAuth();
 app.MapCards();
 app.MapCategories();
 app.MapTransactions();
+app.MapAi();
 app.MapBudgets();
 app.MapLoans();
 app.MapGoals();
