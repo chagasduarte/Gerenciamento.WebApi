@@ -6,7 +6,7 @@ using Contabilidade.Domain.Common;
 namespace Contabilidade.Application.Imports;
 
 public sealed record StatementRow(DateOnly Date, string Description, decimal Amount, bool IsIncome);
-public sealed record ParsedStatement(IReadOnlyList<StatementRow> Rows, int SkippedLines);
+public sealed record ParsedStatement(IReadOnlyList<StatementRow> Rows, int SkippedLines, string? Warning = null);
 
 /// <summary>
 /// Lê o CSV de extrato dos bancos brasileiros sem depender de IA: detecta o separador, o cabeçalho e as colunas
@@ -78,6 +78,92 @@ public static class BankStatementParser
         }
         if (rows.Count == 0) throw new DomainException("Não encontrei lançamentos válidos no arquivo.");
         return new(rows, skipped);
+    }
+
+    // ---- PDF ----------------------------------------------------------------------------------------------
+
+    private static readonly string[] Months = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+    private static readonly System.Text.RegularExpressions.Regex LeadingDate = new(
+        @"^\s*(?:(?<d>\d{1,2})/(?<m>\d{1,2})(?:/(?<y>\d{2,4}))?|(?<iy>\d{4})-(?<im>\d{2})-(?<id>\d{2})|(?<d2>\d{1,2})\s+(?<mon>jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-z]*\.?(?:\s+(?<y2>\d{4}))?)\b\s*(?<rest>.*)$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    private static readonly System.Text.RegularExpressions.Regex AmountToken = new(
+        @"(?<![\d.,])(?<neg1>-)?\s?(?:R\$\s?)?(?<p>\()?(?<n>\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})(?<q>\))?(?<neg2>-)?(?:\s?(?<cd>[CD])\b)?",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    private static readonly string[] IncomeWords = ["recebid", "credito", "deposito", "salario", "rendimento", "estorno", "reembolso", "devolu", "resgate", "cashback"];
+
+    /// <summary>
+    /// Lê o texto de um extrato em PDF: cada linha que começa com uma data e traz um valor vira um lançamento.
+    /// Sem ano na data, usa o ano que aparece no documento (ou <paramref name="fallbackYear"/>). Quando há dois valores
+    /// na linha, o primeiro é o lançamento e o último, o saldo. Entrada/saída vem do sinal, de parênteses ou de C/D;
+    /// se o PDF não indica, deduz pela descrição e avisa.
+    /// </summary>
+    public static ParsedStatement ParsePdfText(string text, int fallbackYear)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            throw new DomainException("O PDF não tem texto selecionável (talvez seja uma imagem escaneada). Exporte o extrato em CSV ou envie um PDF baixado direto do app do banco.");
+        if (text.Length > MaxChars) throw new DomainException("O arquivo é grande demais.");
+
+        var yearMatch = System.Text.RegularExpressions.Regex.Match(text, @"\b(20\d{2})\b");
+        var year = yearMatch.Success ? int.Parse(yearMatch.Groups[1].Value) : fallbackYear;
+
+        var rows = new List<StatementRow>();
+        var skipped = 0;
+        var guessed = 0;
+        foreach (var raw in text.Split(["\r\n", "\n", "\r"], StringSplitOptions.None))
+        {
+            var m = LeadingDate.Match(raw);
+            if (!m.Success) continue;
+            if (!TryPdfDate(m, year, out var date)) { skipped++; continue; }
+
+            var rest = m.Groups["rest"].Value;
+            var amounts = AmountToken.Matches(rest);
+            if (amounts.Count == 0) { skipped++; continue; }
+
+            var first = amounts[0];
+            var description = Collapse(rest[..first.Index]);
+            if (description.Length < 2) description = Collapse(rest[(first.Index + first.Length)..]); // valor antes da descrição
+            description = System.Text.RegularExpressions.Regex.Replace(description, @"\s[-–]\s*$", "");
+            if (description.Length == 0 || Key(description).StartsWith("saldo") || Key(description).StartsWith("total")) { skipped++; continue; }
+            if (!TryAmount(first.Groups["n"].Value, out var value) || value == 0) { skipped++; continue; }
+
+            bool? income = null;
+            if (first.Groups["neg1"].Success || first.Groups["neg2"].Success || first.Groups["p"].Success) income = false;
+            else if (first.Groups["cd"].Success) income = first.Groups["cd"].Value.Equals("C", StringComparison.OrdinalIgnoreCase);
+            if (income is null)
+            {
+                guessed++;
+                var k = Key(description);
+                income = IncomeWords.Any(k.Contains);
+            }
+            rows.Add(new(date, description.Length > 200 ? description[..200] : description, decimal.Round(value, 2), income.Value));
+            if (rows.Count > MaxRows) throw new DomainException($"O extrato tem mais de {MaxRows} lançamentos. Divida o arquivo por período.");
+        }
+        if (rows.Count == 0)
+            throw new DomainException("Não encontrei lançamentos no PDF. Cada linha precisa começar com a data e ter o valor; se o seu banco usa outro layout, exporte em CSV.");
+        var warning = guessed > 0
+            ? $"O PDF não indica se cada valor é entrada ou saída; deduzi pela descrição em {guessed} linha(s). Confira os tipos antes de importar."
+            : null;
+        return new(rows, skipped, warning);
+    }
+
+    private static bool TryPdfDate(System.Text.RegularExpressions.Match m, int year, out DateOnly date)
+    {
+        date = default;
+        try
+        {
+            if (m.Groups["iy"].Success) { date = new(int.Parse(m.Groups["iy"].Value), int.Parse(m.Groups["im"].Value), int.Parse(m.Groups["id"].Value)); return true; }
+            if (m.Groups["mon"].Success)
+            {
+                var y = m.Groups["y2"].Success ? int.Parse(m.Groups["y2"].Value) : year;
+                date = new(y, Array.IndexOf(Months, m.Groups["mon"].Value.ToLowerInvariant()[..3]) + 1, int.Parse(m.Groups["d2"].Value));
+                return true;
+            }
+            var yy = m.Groups["y"].Success ? int.Parse(m.Groups["y"].Value) : year;
+            if (yy < 100) yy += 2000;
+            date = new(yy, int.Parse(m.Groups["m"].Value), int.Parse(m.Groups["d"].Value));
+            return true;
+        }
+        catch (ArgumentOutOfRangeException) { return false; }
     }
 
     private static char DetectDelimiter(IEnumerable<string> sample)

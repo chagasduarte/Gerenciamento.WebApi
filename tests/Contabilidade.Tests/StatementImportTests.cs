@@ -1,6 +1,10 @@
 using Contabilidade.Application.Imports;
 using Contabilidade.Domain.Common;
 using Contabilidade.Domain.Transactions;
+using Contabilidade.Infrastructure.Imports;
+using UglyToad.PdfPig.Writer;
+using UglyToad.PdfPig.Fonts.Standard14Fonts;
+using UglyToad.PdfPig.Core;
 
 namespace Contabilidade.Tests;
 
@@ -64,7 +68,7 @@ public class StatementImportTests
         await new Contabilidade.Application.Transactions.CreateTransaction(t.Transactions, t.Categories, t.Cards, t.Users, t.Clock)
             .ExecuteAsync(u, new("expense", "Mercado", 32.90m, new(2026, 12, 11), "paid", null, null, null, null, null), default);
 
-        var preview = await new PreviewStatement(t.Transactions, t.Categories, t.Users).ExecuteAsync(u, csv, default);
+        var preview = await new PreviewStatement(t.Transactions, t.Categories, t.Users, new NoPdf(), t.Clock).ExecuteAsync(u, csv, null, default);
 
         Assert.Equal(3, preview.Items.Count);
         Assert.Equal("Alimentação", preview.Items[0].CategoryName);
@@ -84,8 +88,8 @@ public class StatementImportTests
         await new Contabilidade.Application.Transactions.CreateTransaction(t.Transactions, t.Categories, t.Cards, t.Users, t.Clock)
             .ExecuteAsync(u, new("expense", "Studio Pilates Centro", 200m, new(2026, 11, 5), "paid", health, null, null, null, null), default);
 
-        var preview = await new PreviewStatement(t.Transactions, t.Categories, t.Users)
-            .ExecuteAsync(u, "Data;Descrição;Valor\n05/12/2026;STUDIO PILATES CENTRO 12/12;-200,00\n", default);
+        var preview = await new PreviewStatement(t.Transactions, t.Categories, t.Users, new NoPdf(), t.Clock)
+            .ExecuteAsync(u, "Data;Descrição;Valor\n05/12/2026;STUDIO PILATES CENTRO 12/12;-200,00\n", null, default);
 
         Assert.Equal(health, preview.Items[0].CategoryId);
     }
@@ -109,5 +113,66 @@ public class StatementImportTests
         // categoria de despesa em uma entrada é recusada, e nada é gravado
         await Assert.ThrowsAsync<DomainException>(() => import.ExecuteAsync(a, [new("income", "X", 10m, new(2026, 12, 6), food)], default));
         await Assert.ThrowsAsync<DomainException>(() => import.ExecuteAsync(a, [], default));
+    }
+
+    private sealed class NoPdf : IPdfTextExtractor { public string Extract(byte[] pdf) => throw new InvalidOperationException(); }
+
+    [Fact]
+    public void Pdf_com_sinal_e_saldo_usa_o_primeiro_valor_e_o_ano_do_documento()
+    {
+        var text = "Extrato dezembro de 2026\nData Histórico Valor Saldo\n10/12 COMPRA MERCADO BOM PRECO -230,90 4.769,10\n12/12 PIX RECEBIDO JOAO 1.500,00 6.269,10\n13/12 SALDO DO DIA 6.269,10\n";
+
+        var r = BankStatementParser.ParsePdfText(text, 2020);
+
+        Assert.Equal(2, r.Rows.Count);
+        Assert.Equal(new DateOnly(2026, 12, 10), r.Rows[0].Date);
+        Assert.Equal("COMPRA MERCADO BOM PRECO", r.Rows[0].Description);
+        Assert.Equal(230.90m, r.Rows[0].Amount);
+        Assert.False(r.Rows[0].IsIncome);
+        Assert.True(r.Rows[1].IsIncome);
+        Assert.NotNull(r.Warning); // a segunda linha não tem sinal: tipo deduzido pela descrição, com aviso
+    }
+
+    [Fact]
+    public void Pdf_com_letra_C_D_e_sem_indicacao_deduz_pela_descricao_e_avisa()
+    {
+        var text = "01/12/2026 SUPERMERCADO X 85,40 D\n02/12/2026 SALÁRIO EMPRESA 4.200,00 C\n03/12/2026 PIX RECEBIDO MARIA 100,00\n04/12/2026 UBER TRIP 20,00\n";
+
+        var r = BankStatementParser.ParsePdfText(text, 2026);
+
+        Assert.False(r.Rows[0].IsIncome);
+        Assert.True(r.Rows[1].IsIncome);
+        Assert.True(r.Rows[2].IsIncome); // deduzido
+        Assert.False(r.Rows[3].IsIncome); // deduzido
+        Assert.NotNull(r.Warning);
+    }
+
+    [Fact]
+    public void Pdf_sem_texto_ou_sem_lancamentos_e_recusado_com_orientacao()
+    {
+        Assert.Throws<DomainException>(() => BankStatementParser.ParsePdfText("   ", 2026));
+        Assert.Throws<DomainException>(() => BankStatementParser.ParsePdfText("Apenas um título\nsem lançamentos", 2026));
+    }
+
+    [Fact]
+    public async Task Le_um_pdf_de_verdade_de_ponta_a_ponta_e_recusa_arquivo_que_nao_e_pdf()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        var builder = new PdfDocumentBuilder();
+        var font = builder.AddStandard14Font(Standard14Font.Helvetica);
+        var page = builder.AddPage(595, 842);
+        page.AddText("Extrato 2026", 12, new PdfPoint(40, 780), font);
+        page.AddText("10/12/2026 MERCADO BOM PRECO -230,90", 12, new PdfPoint(40, 750), font);
+        page.AddText("11/12/2026 UBER TRIP -32,90", 12, new PdfPoint(40, 730), font);
+        var pdfBase64 = Convert.ToBase64String(builder.Build());
+        var useCase = new PreviewStatement(t.Transactions, t.Categories, t.Users, new PdfTextExtractor(), t.Clock);
+
+        var r = await useCase.ExecuteAsync(u, null, pdfBase64, default);
+
+        Assert.Equal(2, r.Items.Count);
+        Assert.Equal("Alimentação", r.Items[0].CategoryName);
+        Assert.Equal("Expense", r.Items[1].Type);
+        await Assert.ThrowsAsync<DomainException>(() => useCase.ExecuteAsync(u, null, Convert.ToBase64String("não sou pdf"u8.ToArray()), default));
     }
 }

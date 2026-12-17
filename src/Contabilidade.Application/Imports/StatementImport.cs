@@ -11,7 +11,7 @@ namespace Contabilidade.Application.Imports;
 public sealed record StatementItemDto(
     DateOnly Date, string Description, decimal Amount, string Type, Guid? CategoryId, string? CategoryName, bool Duplicate);
 
-public sealed record StatementPreviewDto(IReadOnlyList<StatementItemDto> Items, int Skipped, int Duplicates);
+public sealed record StatementPreviewDto(IReadOnlyList<StatementItemDto> Items, int Skipped, int Duplicates, string? Warning = null);
 
 public sealed record StatementItemCommand(string Type, string Description, decimal Amount, DateOnly Date, Guid? CategoryId);
 
@@ -19,12 +19,19 @@ public sealed record StatementImportResult(int Created);
 
 /// <summary>Lê o CSV e devolve a prévia (com categoria sugerida e duplicatas). Não grava nada.</summary>
 public sealed class PreviewStatement(
-    ITransactionRepository transactions, ICategoryRepository categories, IUserRepository users)
+    ITransactionRepository transactions, ICategoryRepository categories, IUserRepository users,
+    IPdfTextExtractor pdf, IClock clock)
 {
-    public async Task<StatementPreviewDto> ExecuteAsync(Guid userId, string? csv, CancellationToken ct)
+    public const int MaxPdfBytes = 10_000_000;
+
+    /// <param name="csv">Texto do CSV (ou nulo, se vier PDF).</param>
+    /// <param name="pdfBase64">Conteúdo do PDF em base64 (ou nulo, se vier CSV).</param>
+    public async Task<StatementPreviewDto> ExecuteAsync(Guid userId, string? csv, string? pdfBase64, CancellationToken ct)
     {
         await UserGuard.EnsureRegisteredAsync(users, userId, ct);
-        var parsed = BankStatementParser.Parse(csv ?? "");
+        var parsed = string.IsNullOrWhiteSpace(pdfBase64)
+            ? BankStatementParser.Parse(csv ?? "")
+            : BankStatementParser.ParsePdfText(pdf.Extract(DecodePdf(pdfBase64)), clock.UtcNow.Year);
 
         var min = parsed.Rows.Min(r => r.Date);
         var max = parsed.Rows.Max(r => r.Date);
@@ -45,7 +52,18 @@ public sealed class PreviewStatement(
             var (catId, catName) = categorizer.Suggest(row.Description, row.IsIncome, names);
             items.Add(new(row.Date, row.Description, row.Amount, type.ToString(), catId, catName, match is not null));
         }
-        return new(items, parsed.SkippedLines, items.Count(i => i.Duplicate));
+        return new(items, parsed.SkippedLines, items.Count(i => i.Duplicate), parsed.Warning);
+    }
+
+    private static byte[] DecodePdf(string base64)
+    {
+        if (base64.Length > MaxPdfBytes * 4 / 3 + 16) throw new DomainException("O PDF é grande demais (máximo 10 MB).");
+        byte[] bytes;
+        try { bytes = Convert.FromBase64String(base64); }
+        catch (FormatException) { throw new DomainException("O PDF enviado é inválido."); }
+        if (bytes.Length < 5 || bytes[0] != '%' || bytes[1] != 'P' || bytes[2] != 'D' || bytes[3] != 'F')
+            throw new DomainException("O arquivo enviado não é um PDF.");
+        return bytes;
     }
 }
 

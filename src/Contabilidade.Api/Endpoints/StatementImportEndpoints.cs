@@ -13,7 +13,7 @@ public static class StatementImportEndpoints
 
         // Só lê o CSV e sugere (nada é gravado); não usa IA, então os dados nunca saem do servidor.
         g.MapPost("/preview", (StatementPreviewRequest body, ClaimsPrincipal p, PreviewStatement useCase, CancellationToken ct) =>
-            Run(p, userId => useCase.ExecuteAsync(userId, body.Csv, ct)));
+            Run(p, userId => useCase.ExecuteAsync(userId, body.Csv, body.PdfBase64, ct)));
 
         g.MapPost("", (StatementImportRequest body, ClaimsPrincipal p, ImportStatement useCase, CancellationToken ct) =>
             Run(p, userId => useCase.ExecuteAsync(userId,
@@ -30,6 +30,6 @@ public static class StatementImportEndpoints
     }
 }
 
-public sealed record StatementPreviewRequest(string? Csv);
+public sealed record StatementPreviewRequest(string? Csv, string? PdfBase64 = null);
 public sealed record StatementItemRequest(string Type, string Description, decimal Amount, DateOnly Date, Guid? CategoryId);
 public sealed record StatementImportRequest(List<StatementItemRequest>? Items);

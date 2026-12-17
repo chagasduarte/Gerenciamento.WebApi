@@ -36,6 +36,7 @@ public static class DependencyInjection
         s.AddScoped<IInvestmentRepository, InvestmentRepository>();
 
         s.Configure<Ai.AiOptions>(config.GetSection(Ai.AiOptions.Section));
+        s.AddSingleton<Application.Imports.IPdfTextExtractor, Imports.PdfTextExtractor>();
         s.AddHttpClient<Application.Ai.IAiChat, Ai.OpenAiChat>(c => c.Timeout = TimeSpan.FromSeconds(120));
 
         s.AddSingleton<IClock, SystemClock>();
