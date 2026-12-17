@@ -9,7 +9,7 @@ namespace Contabilidade.Tests;
 public class TransactionTests
 {
     private static CreateTransaction Create(TestDb t) => new(t.Transactions, t.Categories, t.Cards, t.Users, t.Clock);
-    private static ListMonthTransactions List(TestDb t) => new(t.Transactions, t.Categories, t.Cards, t.Users);
+    private static ListMonthTransactions List(TestDb t) => new(t.Transactions, t.Categories, t.Cards, t.Users, new RecurrenceWindow(t.Transactions, t.Clock), t.Clock);
     private static CreateTransactionCommand Cmd(string type = "expense", string desc = "Mercado", decimal amount = 100m,
         string date = "2026-12-10", string? status = null, Guid? cat = null, Guid? sub = null, Guid? card = null,
         int? n = null, decimal? each = null) =>
@@ -141,7 +141,7 @@ public class TransactionTests
         var cardTx = (await Create(t).ExecuteAsync(a.Id, Cmd(card: card), default)).Single();
 
         var update = new UpdateTransaction(t.Transactions, t.Categories, t.Cards, t.Users);
-        var settle = new SettleTransaction(t.Transactions, t.Categories, t.Cards, t.Users);
+        var settle = new SettleTransaction(t.Transactions, t.Categories, t.Cards, t.Users, new RecurrenceWindow(t.Transactions, t.Clock), t.Clock);
         var delete = new DeleteTransaction(t.Transactions, t.Categories, t.Cards, t.Users);
 
         await update.ExecuteAsync(a.Id, tx.Id, new("income", "Reembolso", 80m, new DateOnly(2026, 12, 20), "paid", null, null), default);

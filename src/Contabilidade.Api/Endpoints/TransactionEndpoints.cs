@@ -26,6 +26,9 @@ public static class TransactionEndpoints
         g.MapPost("/{transactionId:guid}/settle", (Guid transactionId, ClaimsPrincipal p, SettleTransaction useCase, CancellationToken ct) =>
             Run(p, async id => { await useCase.ExecuteAsync(id, transactionId, ct); return Results.NoContent(); }));
 
+        g.MapPost("/{transactionId:guid}/skip", (Guid transactionId, ClaimsPrincipal p, SkipTransaction useCase, CancellationToken ct) =>
+            Run(p, async id => { await useCase.ExecuteAsync(id, transactionId, ct); return Results.NoContent(); }));
+
         g.MapDelete("/{transactionId:guid}", (Guid transactionId, ClaimsPrincipal p, DeleteTransaction useCase, CancellationToken ct) =>
             Run(p, async id => { await useCase.ExecuteAsync(id, transactionId, ct); return Results.NoContent(); }));
     }
@@ -43,14 +46,16 @@ public static class TransactionEndpoints
 
 public sealed record CreateTransactionRequest(
     string Type, string Description, decimal Amount, DateOnly Date, string? Status,
-    Guid? CategoryId, Guid? SubcategoryId, Guid? CardId, int? Installments, decimal? InstallmentAmount)
+    Guid? CategoryId, Guid? SubcategoryId, Guid? CardId, int? Installments, decimal? InstallmentAmount,
+    string? Recurrence = null, DateOnly? RecurrenceEnd = null)
 {
     public CreateTransactionCommand ToCommand() =>
-        new(Type, Description, Amount, Date, Status, CategoryId, SubcategoryId, CardId, Installments, InstallmentAmount);
+        new(Type, Description, Amount, Date, Status, CategoryId, SubcategoryId, CardId, Installments, InstallmentAmount, Recurrence, RecurrenceEnd);
 }
 
 public sealed record UpdateTransactionRequest(
-    string Type, string Description, decimal Amount, DateOnly Date, string Status, Guid? CategoryId, Guid? SubcategoryId)
+    string Type, string Description, decimal Amount, DateOnly Date, string Status, Guid? CategoryId, Guid? SubcategoryId,
+    string? UpdateMode = null)
 {
-    public UpdateTransactionCommand ToCommand() => new(Type, Description, Amount, Date, Status, CategoryId, SubcategoryId);
+    public UpdateTransactionCommand ToCommand() => new(Type, Description, Amount, Date, Status, CategoryId, SubcategoryId, UpdateMode);
 }

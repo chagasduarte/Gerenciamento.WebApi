@@ -8,7 +8,7 @@ public sealed class TransactionRepository(AppDbContext db) : ITransactionReposit
     public Task<List<Transaction>> ListUntilAsync(Guid userId, DateOnly until, CancellationToken ct) =>
         // Filtro conservador no banco (a data efetiva é Date ou PaymentDate); o refinamento é feito em memória.
         db.Transactions.AsNoTracking()
-            .Where(t => t.UserId == userId && (t.Date <= until || t.PaymentDate <= until))
+            .Where(t => t.UserId == userId && !t.IsSkipped && (t.Date <= until || t.PaymentDate <= until))
             .ToListAsync(ct);
 
     public async Task<List<Transaction>> ListMonthAsync(Guid userId, int year, int month, CancellationToken ct)
@@ -16,7 +16,7 @@ public sealed class TransactionRepository(AppDbContext db) : ITransactionReposit
         var start = new DateOnly(year, month, 1);
         var end = start.AddMonths(1).AddDays(-1);
         var found = await db.Transactions.AsNoTracking()
-            .Where(t => t.UserId == userId
+            .Where(t => t.UserId == userId && !t.IsSkipped
                 && ((t.Date >= start && t.Date <= end) || (t.PaymentDate >= start && t.PaymentDate <= end)))
             .ToListAsync(ct);
         return found.Where(t => t.EffectiveDate >= start && t.EffectiveDate <= end).ToList();
@@ -25,7 +25,7 @@ public sealed class TransactionRepository(AppDbContext db) : ITransactionReposit
     public async Task<List<Transaction>> ListRangeAsync(Guid userId, DateOnly from, DateOnly to, CancellationToken ct)
     {
         var found = await db.Transactions.AsNoTracking()
-            .Where(t => t.UserId == userId
+            .Where(t => t.UserId == userId && !t.IsSkipped
                 && ((t.Date >= from && t.Date <= to) || (t.PaymentDate >= from && t.PaymentDate <= to)))
             .ToListAsync(ct);
         return found.Where(t => t.EffectiveDate >= from && t.EffectiveDate <= to).ToList();
@@ -50,6 +50,9 @@ public sealed class TransactionRepository(AppDbContext db) : ITransactionReposit
             .ToListAsync(ct);
         return pending.GroupBy(x => x.CardId).ToDictionary(g => g.Key, g => g.Sum(x => x.Amount));
     }
+
+    public Task<List<Transaction>> ListRecurringAsync(Guid userId, CancellationToken ct) =>
+        db.Transactions.Where(t => t.UserId == userId && t.RecurrenceId != null).ToListAsync(ct);
 
     public Task<Transaction?> GetAsync(Guid id, Guid userId, CancellationToken ct) =>
         db.Transactions.FirstOrDefaultAsync(t => t.Id == id && t.UserId == userId, ct);

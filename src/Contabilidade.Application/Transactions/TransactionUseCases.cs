@@ -11,7 +11,8 @@ namespace Contabilidade.Application.Transactions;
 public sealed record TransactionDto(
     Guid Id, string Type, string Description, decimal Amount, DateOnly Date, string Status,
     Guid? CardId, string? CardName, Guid? InstallmentGroupId, int? InstallmentNumber, int? InstallmentTotal,
-    Guid? CategoryId, Guid? SubcategoryId, string? Category, bool IsReadOnly);
+    Guid? CategoryId, Guid? SubcategoryId, string? Category, bool IsReadOnly,
+    bool IsRecurring = false, Guid? RecurrenceId = null, DateOnly? RecurrenceEnd = null);
 
 /// <summary>Totais do mês inteiro (não dependem dos filtros da tela). Saídas incluem o cartão.</summary>
 public sealed record TransactionTotalsDto(
@@ -25,11 +26,13 @@ public sealed record TransactionListDto(IReadOnlyList<TransactionDto> Items, Tra
 /// <param name="InstallmentAmount">Valor de cada parcela; se omitido, é o total dividido pela quantidade.</param>
 public sealed record CreateTransactionCommand(
     string Type, string Description, decimal Amount, DateOnly Date, string? Status,
-    Guid? CategoryId, Guid? SubcategoryId, Guid? CardId, int? Installments, decimal? InstallmentAmount);
+    Guid? CategoryId, Guid? SubcategoryId, Guid? CardId, int? Installments, decimal? InstallmentAmount,
+    string? Recurrence = null, DateOnly? RecurrenceEnd = null);
 
+/// <param name="UpdateMode">"single" (padrão) ou "allfuture": também as próximas ocorrências pendentes da série.</param>
 public sealed record UpdateTransactionCommand(
     string Type, string Description, decimal Amount, DateOnly Date, string Status,
-    Guid? CategoryId, Guid? SubcategoryId);
+    Guid? CategoryId, Guid? SubcategoryId, string? UpdateMode = null);
 
 internal sealed class TransactionContext(
     ITransactionRepository transactions, ICategoryRepository categories, ICardRepository cards)
@@ -67,13 +70,15 @@ internal sealed class TransactionContext(
 }
 
 public sealed class ListMonthTransactions(
-    ITransactionRepository transactions, ICategoryRepository categories, ICardRepository cards, IUserRepository users)
+    ITransactionRepository transactions, ICategoryRepository categories, ICardRepository cards, IUserRepository users,
+    RecurrenceWindow recurrence, IClock clock)
 {
     public async Task<TransactionListDto> ExecuteAsync(Guid userId, int year, int month, CancellationToken ct)
     {
         if (year is < 2000 or > 2100) throw new DomainException("Ano inválido.");
         if (month is < 1 or > 12) throw new DomainException("Mês inválido.");
         await UserGuard.EnsureRegisteredAsync(users, userId, ct);
+        await recurrence.EnsureAsync(userId, DateOnly.FromDateTime(clock.UtcNow), ct);
 
         var list = await transactions.ListMonthAsync(userId, year, month, ct);
         var categoryNames = (await categories.ListVisibleAsync(userId, ct)).ToDictionary(c => c.Id, c => c.Name);
@@ -90,7 +95,7 @@ public sealed class ListMonthTransactions(
                 t.Id, t.Type.ToString(), t.Description, t.Amount, t.Date, t.Status.ToString(),
                 t.CardId, t.CardId is { } id && cardNames.TryGetValue(id, out var n) ? n : null,
                 t.InstallmentGroupId, t.InstallmentNumber, t.InstallmentTotal,
-                t.CategoryId, t.SubcategoryId, LabelOf(t), t.IsReadOnly))
+                t.CategoryId, t.SubcategoryId, LabelOf(t), t.IsReadOnly, t.IsRecurring, t.RecurrenceId, t.RecurrenceEnd))
             .ToList();
 
         decimal Sum(Func<Transaction, bool> where) => list.Where(where).Sum(t => t.Amount);
@@ -112,6 +117,8 @@ public sealed class CreateTransaction(
     ITransactionRepository transactions, ICategoryRepository categories, ICardRepository cards,
     IUserRepository users, IClock clock)
 {
+    private const int InitialOccurrences = 3;
+
     private const int MaxInstallments = 420;
 
     public async Task<IReadOnlyList<TransactionDto>> ExecuteAsync(Guid userId, CreateTransactionCommand cmd, CancellationToken ct)
@@ -127,6 +134,11 @@ public sealed class CreateTransaction(
 
         await ctx.ValidateCategoryAsync(userId, cmd.CategoryId, cmd.SubcategoryId, ct);
         var card = cmd.CardId is { } cardId ? await ctx.GetCardAsync(userId, cardId, ct) : null;
+
+        if (string.Equals(cmd.Recurrence, "monthly", StringComparison.OrdinalIgnoreCase))
+            return await CreateSeriesAsync(userId, type, cmd, card, count, ct);
+        if (!string.IsNullOrWhiteSpace(cmd.Recurrence) && !string.Equals(cmd.Recurrence, "none", StringComparison.OrdinalIgnoreCase))
+            throw new DomainException("Recorrência inválida.");
 
         // No cartão e nas parcelas, tudo nasce pendente; à vista vale a situação escolhida (padrão: pendente).
         var status = card is not null || count > 1
@@ -156,6 +168,29 @@ public sealed class CreateTransaction(
         return await ToDtos(userId, created, card, ct);
     }
 
+    /// <summary>Série mensal: o primeiro lançamento (mestre) e as próximas ocorrências, sempre pendentes.</summary>
+    private async Task<IReadOnlyList<TransactionDto>> CreateSeriesAsync(
+        Guid userId, TransactionType type, CreateTransactionCommand cmd, Card? card, int count, CancellationToken ct)
+    {
+        if (card is not null || count > 1) throw new DomainException("Lançamentos recorrentes não podem ser no cartão nem parcelados.");
+
+        var master = Transaction.Create(userId, type, cmd.Description, cmd.Amount, cmd.Date, null,
+            TransactionStatus.Pending, null, null, null, clock.UtcNow, cmd.CategoryId, cmd.SubcategoryId);
+        master.StartSeries(cmd.RecurrenceEnd);
+
+        var created = new List<Transaction> { master };
+        for (var i = 1; i <= InitialOccurrences; i++)
+        {
+            var date = AddMonthsClamped(cmd.Date, i);
+            if (cmd.RecurrenceEnd is { } end && date > end) break;
+            created.Add(master.NextOccurrence(date, clock.UtcNow));
+        }
+
+        await transactions.AddRangeAsync(created, ct);
+        await transactions.SaveChangesAsync(ct);
+        return await ToDtos(userId, created, null, ct);
+    }
+
     /// <summary>Mesmo dia nos meses seguintes; em meses mais curtos, o último dia.</summary>
     internal static DateOnly AddMonthsClamped(DateOnly date, int months)
     {
@@ -181,7 +216,7 @@ public sealed class CreateTransaction(
             t.CategoryId, t.SubcategoryId,
             t.SubcategoryId is { } s && subs.TryGetValue(s, out var sn) ? sn
                 : t.CategoryId is { } c && cats.TryGetValue(c, out var cn) ? cn : null,
-            t.IsReadOnly)).ToList();
+            t.IsReadOnly, t.IsRecurring, t.RecurrenceId, t.RecurrenceEnd)).ToList();
     }
 }
 
@@ -194,20 +229,46 @@ public sealed class UpdateTransaction(
         var ctx = new TransactionContext(transactions, categories, cards);
         var tx = await ctx.GetAsync(userId, id, ct);
         await ctx.ValidateCategoryAsync(userId, cmd.CategoryId, cmd.SubcategoryId, ct);
-        tx.Update(TransactionContext.ParseType(cmd.Type), cmd.Description, cmd.Amount, cmd.Date,
+        var type = TransactionContext.ParseType(cmd.Type);
+        tx.Update(type, cmd.Description, cmd.Amount, cmd.Date,
             TransactionContext.ParseStatus(cmd.Status), cmd.CategoryId, cmd.SubcategoryId);
+
+        if (string.Equals(cmd.UpdateMode, "allfuture", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!tx.IsRecurring) throw new DomainException("Só lançamentos recorrentes têm \"próximas ocorrências\".");
+            var later = (await transactions.ListRecurringAsync(userId, ct))
+                .Where(t => t.RecurrenceId == tx.RecurrenceId && t.Id != tx.Id && !t.IsSkipped
+                    && t.Status == TransactionStatus.Pending && t.Date > tx.Date);
+            foreach (var t in later) t.ApplyToSeries(type, cmd.Description, cmd.Amount, cmd.CategoryId, cmd.SubcategoryId);
+        }
         await transactions.SaveChangesAsync(ct);
     }
 }
 
 public sealed class SettleTransaction(
-    ITransactionRepository transactions, ICategoryRepository categories, ICardRepository cards, IUserRepository users)
+    ITransactionRepository transactions, ICategoryRepository categories, ICardRepository cards, IUserRepository users,
+    RecurrenceWindow recurrence, IClock clock)
 {
     public async Task ExecuteAsync(Guid userId, Guid id, CancellationToken ct)
     {
         await UserGuard.EnsureRegisteredAsync(users, userId, ct);
         var tx = await new TransactionContext(transactions, categories, cards).GetAsync(userId, id, ct);
         tx.MarkPaid();
+        await transactions.SaveChangesAsync(ct);
+        await recurrence.EnsureAsync(userId, DateOnly.FromDateTime(clock.UtcNow), ct);
+    }
+}
+
+public sealed class SkipTransaction(
+    ITransactionRepository transactions, ICategoryRepository categories, ICardRepository cards, IUserRepository users)
+{
+    /// <summary>Pula esta ocorrência de uma série; as próximas continuam.</summary>
+    public async Task ExecuteAsync(Guid userId, Guid id, CancellationToken ct)
+    {
+        await UserGuard.EnsureRegisteredAsync(users, userId, ct);
+        var tx = await new TransactionContext(transactions, categories, cards).GetAsync(userId, id, ct);
+        if (!tx.IsRecurring) throw new DomainException("Só ocorrências de lançamentos recorrentes podem ser puladas.");
+        tx.Skip();
         await transactions.SaveChangesAsync(ct);
     }
 }
@@ -220,7 +281,9 @@ public sealed class DeleteTransaction(
         await UserGuard.EnsureRegisteredAsync(users, userId, ct);
         var tx = await new TransactionContext(transactions, categories, cards).GetAsync(userId, id, ct);
         tx.EnsureEditable();
-        transactions.Remove(tx);
+        // Numa série, apagar de verdade faria a janela recriar o mês: a ocorrência é cancelada (some das listas).
+        if (tx.IsRecurring) tx.CancelOccurrence();
+        else transactions.Remove(tx);
         await transactions.SaveChangesAsync(ct);
     }
 }

@@ -662,10 +662,19 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                     b.Property<int?>("InstallmentTotal")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("IsSkipped")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int?>("LegacyId")
                         .HasColumnType("INTEGER");
 
                     b.Property<DateOnly>("PaymentDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateOnly?>("RecurrenceEnd")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("RecurrenceId")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Status")
@@ -689,6 +698,8 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                     b.HasIndex("CardId");
 
                     b.HasIndex("CategoryId");
+
+                    b.HasIndex("RecurrenceId");
 
                     b.HasIndex("SubcategoryId");
 

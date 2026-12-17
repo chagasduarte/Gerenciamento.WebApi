@@ -96,6 +96,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Ignore(x => x.EffectiveDate);
             e.Ignore(x => x.SignedAmount);
             e.HasIndex(x => new { x.UserId, x.Date });
+            e.HasIndex(x => x.RecurrenceId);
             e.HasIndex(x => new { x.UserId, x.LegacyId }).IsUnique();
             e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Card>().WithMany().HasForeignKey(x => x.CardId).OnDelete(DeleteBehavior.SetNull);

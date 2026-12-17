@@ -21,6 +21,12 @@ public sealed class Transaction : Entity<Guid>, IAggregateRoot
     public Guid? CardId { get; private set; }
     public Guid? CategoryId { get; private set; }
     public Guid? SubcategoryId { get; private set; }
+    /// <summary>Série de recorrência mensal; o id da série é o do primeiro lançamento (o "mestre").</summary>
+    public Guid? RecurrenceId { get; private set; }
+    /// <summary>Último mês em que a série gera lançamentos (opcional).</summary>
+    public DateOnly? RecurrenceEnd { get; private set; }
+    /// <summary>Ocorrência pulada/cancelada: some das listas e não é recriada.</summary>
+    public bool IsSkipped { get; private set; }
     public Guid? InstallmentGroupId { get; private set; }
     public int? InstallmentNumber { get; private set; }
     public int? InstallmentTotal { get; private set; }
@@ -37,6 +43,59 @@ public sealed class Transaction : Entity<Guid>, IAggregateRoot
 
     /// <summary>Compras no cartão são alteradas pela fatura, não pela lista de lançamentos.</summary>
     public bool IsReadOnly => CardId is not null;
+
+    public bool IsRecurring => RecurrenceId is not null;
+
+    /// <summary>Torna este lançamento o primeiro de uma série mensal.</summary>
+    public void StartSeries(DateOnly? end)
+    {
+        if (CardId is not null) throw new DomainException("Compras no cartão não podem ser recorrentes.");
+        if (end is { } e && e < Date) throw new DomainException("A data limite da recorrência deve ser posterior à data do lançamento.");
+        RecurrenceId = Id;
+        RecurrenceEnd = end;
+    }
+
+    public void JoinSeries(Guid recurrenceId, DateOnly? end)
+    {
+        RecurrenceId = recurrenceId;
+        RecurrenceEnd = end;
+    }
+
+    /// <summary>Pula/cancela uma ocorrência pendente (sem apagá-la, para a série não recriá-la).</summary>
+    public void Skip()
+    {
+        EnsureEditable();
+        if (Status != TransactionStatus.Pending) throw new DomainException("Só lançamentos pendentes podem ser pulados.");
+        IsSkipped = true;
+    }
+
+    /// <summary>Cancela uma ocorrência de série, paga ou não: some das listas e a série não a recria.</summary>
+    public void CancelOccurrence()
+    {
+        EnsureEditable();
+        if (!IsRecurring) throw new DomainException("O lançamento não é recorrente.");
+        IsSkipped = true;
+    }
+
+    /// <summary>"Esta e as próximas": aplica o que é comum à série (data e situação não mudam).</summary>
+    public void ApplyToSeries(TransactionType type, string? description, decimal amount, Guid? categoryId, Guid? subcategoryId)
+    {
+        if (!IsRecurring) throw new DomainException("O lançamento não é recorrente.");
+        var valid = Create(UserId, type, description, amount, Date, null, Status, null, null, null, CreatedAt, categoryId, subcategoryId);
+        Type = valid.Type;
+        Description = valid.Description;
+        Amount = valid.Amount;
+        CategoryId = categoryId;
+        SubcategoryId = subcategoryId;
+    }
+
+    /// <summary>Nova ocorrência da série, pendente, com os mesmos dados.</summary>
+    public Transaction NextOccurrence(DateOnly date, DateTime now)
+    {
+        var next = Create(UserId, Type, Description, Amount, date, null, TransactionStatus.Pending, null, null, null, now, CategoryId, SubcategoryId);
+        next.JoinSeries(RecurrenceId!.Value, RecurrenceEnd);
+        return next;
+    }
 
     /// <summary>Edita um lançamento avulso ou uma parcela (como no original, só este item muda).</summary>
     public void Update(TransactionType type, string? description, decimal amount, DateOnly date,

@@ -14,6 +14,8 @@ public interface ITransactionRepository
     Task<List<Transaction>> ListPurchaseAsync(Guid userId, Transaction anchor, CancellationToken ct);
     /// <summary>Total ainda não pago de compras no cartão (limite comprometido), por cartão.</summary>
     Task<Dictionary<Guid, decimal>> CommittedByCardAsync(Guid userId, CancellationToken ct);
+    /// <summary>Todas as ocorrências (inclusive puladas) das séries recorrentes do usuário, rastreadas.</summary>
+    Task<List<Transaction>> ListRecurringAsync(Guid userId, CancellationToken ct);
     /// <summary>Um lançamento do usuário, rastreado para alteração.</summary>
     Task<Transaction?> GetAsync(Guid id, Guid userId, CancellationToken ct);
     void Remove(Transaction transaction);

@@ -20,6 +20,8 @@ public static class DependencyInjection
         s.AddScoped<GetCurrentUser>();
         s.AddScoped<CompleteRegistration>();
         s.AddScoped<UpdateProfile>();
+        s.AddScoped<RecurrenceWindow>();
+        s.AddScoped<SkipTransaction>();
         s.AddScoped<GetCardInvoice>();
         s.AddScoped<PayCardInvoice>();
         s.AddScoped<UpdateCardPurchase>();

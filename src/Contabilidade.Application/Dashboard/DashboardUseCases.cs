@@ -1,3 +1,4 @@
+using Contabilidade.Application.Transactions;
 using Contabilidade.Application.Common;
 using Contabilidade.Domain.Categories;
 using Contabilidade.Domain.Common;
@@ -53,13 +54,14 @@ public sealed record MonthSummaryDto(
 
 /// <summary>Resumo de um mês: receitas, despesas, pendências, saldo projetado e a lista de despesas.</summary>
 public sealed class GetMonthSummary(
-    ITransactionRepository transactions, IUserRepository users, ICategoryRepository categories)
+    ITransactionRepository transactions, IUserRepository users, ICategoryRepository categories, RecurrenceWindow recurrence)
 {
     public async Task<MonthSummaryDto> ExecuteAsync(Guid userId, int year, int month, DateOnly today, CancellationToken ct)
     {
         YearRule.Validate(year);
         if (month is < 1 or > 12) throw new DomainException("Mês inválido.");
         await UserGuard.EnsureRegisteredAsync(users, userId, ct);
+        await recurrence.EnsureAsync(userId, today, ct);
 
         var endOfCurrentMonth = new DateOnly(today.Year, today.Month, 1).AddMonths(1);
         var until = new DateOnly(Math.Max(year, today.Year), 12, 31);
