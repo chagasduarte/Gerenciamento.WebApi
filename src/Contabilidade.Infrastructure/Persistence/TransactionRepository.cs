@@ -31,6 +31,16 @@ public sealed class TransactionRepository(AppDbContext db) : ITransactionReposit
         return found.Where(t => t.EffectiveDate >= from && t.EffectiveDate <= to).ToList();
     }
 
+    public Task<List<Transaction>> ListCardInvoiceAsync(Guid userId, Guid cardId, DateOnly from, DateOnly to, CancellationToken ct) =>
+        db.Transactions.Where(t => t.UserId == userId && t.CardId == cardId && t.PaymentDate >= from && t.PaymentDate <= to)
+            .ToListAsync(ct);
+
+    public async Task<List<Transaction>> ListPurchaseAsync(Guid userId, Transaction anchor, CancellationToken ct)
+    {
+        if (anchor.InstallmentGroupId is not { } group) return [anchor];
+        return await db.Transactions.Where(t => t.UserId == userId && t.InstallmentGroupId == group).ToListAsync(ct);
+    }
+
     public async Task<Dictionary<Guid, decimal>> CommittedByCardAsync(Guid userId, CancellationToken ct)
     {
         // SQLite não soma decimal no servidor: agrega em memória.

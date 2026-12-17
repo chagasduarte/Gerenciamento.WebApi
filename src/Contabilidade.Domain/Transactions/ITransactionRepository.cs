@@ -8,6 +8,10 @@ public interface ITransactionRepository
     Task<List<Transaction>> ListMonthAsync(Guid userId, int year, int month, CancellationToken ct);
     /// <summary>Lançamentos cuja data efetiva cai no intervalo (inclusive nas duas pontas).</summary>
     Task<List<Transaction>> ListRangeAsync(Guid userId, DateOnly from, DateOnly to, CancellationToken ct);
+    /// <summary>Compras no cartão cuja data de pagamento (fatura) cai no intervalo; rastreadas para alteração.</summary>
+    Task<List<Transaction>> ListCardInvoiceAsync(Guid userId, Guid cardId, DateOnly from, DateOnly to, CancellationToken ct);
+    /// <summary>Todas as parcelas de uma compra parcelada (ou só a própria compra), rastreadas.</summary>
+    Task<List<Transaction>> ListPurchaseAsync(Guid userId, Transaction anchor, CancellationToken ct);
     /// <summary>Total ainda não pago de compras no cartão (limite comprometido), por cartão.</summary>
     Task<Dictionary<Guid, decimal>> CommittedByCardAsync(Guid userId, CancellationToken ct);
     /// <summary>Um lançamento do usuário, rastreado para alteração.</summary>

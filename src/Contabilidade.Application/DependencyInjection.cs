@@ -20,6 +20,10 @@ public static class DependencyInjection
         s.AddScoped<GetCurrentUser>();
         s.AddScoped<CompleteRegistration>();
         s.AddScoped<UpdateProfile>();
+        s.AddScoped<GetCardInvoice>();
+        s.AddScoped<PayCardInvoice>();
+        s.AddScoped<UpdateCardPurchase>();
+        s.AddScoped<DeleteCardPurchase>();
         s.AddScoped<ListCards>();
         s.AddScoped<CreateCard>();
         s.AddScoped<UpdateCard>();

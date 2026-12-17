@@ -61,6 +61,31 @@ public sealed class Transaction : Entity<Guid>, IAggregateRoot
         Status = TransactionStatus.Paid;
     }
 
+    /// <summary>Baixa feita pelo pagamento da fatura (a única forma de pagar uma compra no cartão).</summary>
+    public void SettleFromInvoice()
+    {
+        if (CardId is null) throw new DomainException("Só compras no cartão são pagas pela fatura.");
+        Status = TransactionStatus.Paid;
+    }
+
+    /// <summary>Compra no cartão: o valor muda só desta parcela e, depois de paga, não pode mudar.</summary>
+    public void ChangeCardAmount(decimal amount)
+    {
+        if (CardId is null) throw new DomainException("Só compras no cartão são alteradas pela fatura.");
+        if (Status == TransactionStatus.Paid && amount != Amount)
+            throw new DomainException("O valor de uma parcela já paga não pode ser alterado.");
+        if (amount <= 0 || amount > 1_000_000_000m) throw new DomainException("O valor deve ser maior que zero.");
+        Amount = decimal.Round(amount, 2);
+    }
+
+    public void Describe(string? description)
+    {
+        description = description?.Trim();
+        if (string.IsNullOrEmpty(description) || description.Length > 200)
+            throw new DomainException("Informe a descrição (até 200 caracteres).");
+        Description = description;
+    }
+
     public void EnsureEditable()
     {
         if (IsReadOnly) throw new DomainException("Compras no cartão são alteradas pela fatura do cartão.");
