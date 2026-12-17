@@ -96,6 +96,20 @@ public static class AuthEndpoints
             catch (Contabilidade.Domain.Common.DomainException ex) { return Results.BadRequest(new { error = ex.Message }); }
         }).RequireAuthorization();
 
+        g.MapPut("/me", async (UpdateProfileRequest body, ClaimsPrincipal principal,
+            UpdateProfile useCase, CancellationToken ct) =>
+        {
+            var sub = principal.FindFirstValue(ClaimTypes.NameIdentifier) ?? principal.FindFirstValue("sub");
+            if (!Guid.TryParse(sub, out var id)) return Results.Unauthorized();
+            try
+            {
+                return Results.Ok(await useCase.ExecuteAsync(id, new UpdateProfileCommand(body.Name, body.Email), ct));
+            }
+            catch (ConflictException ex) { return Results.Conflict(new { error = ex.Message }); }
+            catch (AuthException) { return Results.Unauthorized(); }
+            catch (Contabilidade.Domain.Common.DomainException ex) { return Results.BadRequest(new { error = ex.Message }); }
+        }).RequireAuthorization();
+
         g.MapPost("/logout", (HttpContext http) =>
         {
             http.Response.Cookies.Delete(AccessCookie, new CookieOptions { Path = "/" });
@@ -113,3 +127,4 @@ public static class AuthEndpoints
 }
 
 public sealed record RegisterRequest(string Name, string Email, string Cpf, bool AcceptedTerms);
+public sealed record UpdateProfileRequest(string Name, string Email);

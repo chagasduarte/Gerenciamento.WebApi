@@ -75,3 +75,22 @@ public sealed class CompleteRegistration(IUserRepository users, IClock clock)
         return CompleteOAuthLogin.ToDto(user);
     }
 }
+
+public sealed record UpdateProfileCommand(string Name, string Email);
+
+public sealed class UpdateProfile(IUserRepository users)
+{
+    public async Task<UserDto> ExecuteAsync(Guid userId, UpdateProfileCommand cmd, CancellationToken ct)
+    {
+        var user = await users.GetByIdAsync(userId, ct) ?? throw new AuthException("Usuário não encontrado.");
+        var email = Email.Create(cmd.Email);
+
+        var other = await users.GetByEmailAsync(email, ct);
+        if (other is not null && other.Id != userId)
+            throw new ConflictException("Este e-mail já está em uso por outra conta.");
+
+        user.UpdateProfile(cmd.Name, email);
+        await users.SaveChangesAsync(ct);
+        return CompleteOAuthLogin.ToDto(user);
+    }
+}

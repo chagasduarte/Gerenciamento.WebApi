@@ -48,6 +48,16 @@ public sealed class User : Entity<Guid>, IAggregateRoot
         LastLoginAt = now;
     }
 
+    public void UpdateProfile(string name, Email email)
+    {
+        if (!IsRegistered) throw new DomainException("Conclua o cadastro antes de editar o perfil.");
+        var trimmed = name?.Trim() ?? "";
+        if (trimmed.Length < 2) throw new DomainException("O nome precisa ter pelo menos 2 caracteres.");
+        if (trimmed.Length > 255) throw new DomainException("O nome é longo demais.");
+        Name = trimmed;
+        Email = email;
+    }
+
     public void CompleteRegistration(string name, Email email, Cpf cpf, bool acceptedTerms, DateTime now)
     {
         if (IsRegistered) throw new DomainException("Cadastro já concluído.");
