@@ -42,6 +42,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(x => x.Type).HasConversion<string>().HasMaxLength(10);
             e.Property(x => x.Color).HasMaxLength(7).IsRequired();
             e.Property(x => x.Icon).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Priority).HasConversion<string>().HasMaxLength(12);
             e.Ignore(x => x.IsSystem);
             e.HasIndex(x => x.UserId);
             e.HasIndex(x => new { x.UserId, x.Name, x.Type }).IsUnique();
@@ -56,6 +57,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
                 c.Type,
                 Color = SystemCatalog.Color,
                 c.Icon,
+                Priority = c.Priority,
                 LegacyId = (int?)c.LegacyId,
                 CreatedAt = SystemCatalog.SeededAt
             }));

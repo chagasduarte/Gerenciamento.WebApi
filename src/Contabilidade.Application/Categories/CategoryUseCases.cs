@@ -9,9 +9,10 @@ namespace Contabilidade.Application.Categories;
 public sealed record SubcategoryDto(Guid Id, Guid CategoryId, string Name, string Color, string Icon, bool IsSystem);
 
 public sealed record CategoryDto(
-    Guid Id, string Name, string Type, string Color, string Icon, bool IsSystem, IReadOnlyList<SubcategoryDto> Subcategories);
+    Guid Id, string Name, string Type, string Color, string Icon, bool IsSystem, IReadOnlyList<SubcategoryDto> Subcategories,
+    string? Priority = null);
 
-public sealed record SaveCategoryCommand(string Name, string Type, string? Color, string? Icon);
+public sealed record SaveCategoryCommand(string Name, string Type, string? Color, string? Icon, string? Priority = null);
 public sealed record SaveSubcategoryCommand(string Name, string? Color, string? Icon);
 
 internal static class CategoryMapper
@@ -20,7 +21,12 @@ internal static class CategoryMapper
 
     public static CategoryDto ToDto(Category c, IEnumerable<Subcategory> subs) =>
         new(c.Id, c.Name, c.Type.ToString(), c.Color, c.Icon, c.IsSystem,
-            subs.OrderBy(s => SortKey(s.Name), StringComparer.Ordinal).Select(ToDto).ToList());
+            subs.OrderBy(s => SortKey(s.Name), StringComparer.Ordinal).Select(ToDto).ToList(), c.Priority?.ToString());
+
+    public static CategoryPriority? ParsePriority(string? priority) =>
+        string.IsNullOrWhiteSpace(priority) ? null
+        : Enum.TryParse<CategoryPriority>(priority, ignoreCase: true, out var p) && Enum.IsDefined(p) ? p
+        : throw new DomainException("Prioridade deve ser essencial, importante ou supérflua.");
 
     public static CategoryType ParseType(string? type) =>
         Enum.TryParse<CategoryType>(type, ignoreCase: true, out var t) && Enum.IsDefined(t)
@@ -65,7 +71,7 @@ public sealed class CreateCategory(ICategoryRepository categories, IUserReposito
     {
         await UserGuard.EnsureRegisteredAsync(users, userId, ct);
         var type = CategoryMapper.ParseType(cmd.Type);
-        var category = Category.Create(userId, cmd.Name, type, cmd.Color, cmd.Icon, clock.UtcNow);
+        var category = Category.Create(userId, cmd.Name, type, cmd.Color, cmd.Icon, clock.UtcNow, CategoryMapper.ParsePriority(cmd.Priority));
         if (await categories.CategoryNameTakenAsync(userId, category.Name, type, null, ct))
             throw new AlreadyExistsException("Já existe uma categoria sua com esse nome e tipo.");
         await categories.AddAsync(category, ct);
@@ -81,7 +87,7 @@ public sealed class UpdateCategory(ICategoryRepository categories, IUserReposito
         await UserGuard.EnsureRegisteredAsync(users, userId, ct);
         var category = await categories.GetCategoryAsync(categoryId, ct)
             ?? throw new NotFoundException("Categoria não encontrada.");
-        category.Update(userId, cmd.Name, CategoryMapper.ParseType(cmd.Type), cmd.Color, cmd.Icon);
+        category.Update(userId, cmd.Name, CategoryMapper.ParseType(cmd.Type), cmd.Color, cmd.Icon, CategoryMapper.ParsePriority(cmd.Priority));
         if (await categories.CategoryNameTakenAsync(userId, category.Name, category.Type, category.Id, ct))
             throw new AlreadyExistsException("Já existe uma categoria sua com esse nome e tipo.");
         await categories.SaveChangesAsync(ct);

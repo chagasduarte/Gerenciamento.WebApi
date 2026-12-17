@@ -1,6 +1,6 @@
 namespace Contabilidade.Domain.Categories;
 
-public sealed record SystemCategory(int LegacyId, string Name, string Icon, CategoryType Type);
+public sealed record SystemCategory(int LegacyId, string Name, string Icon, CategoryType Type, CategoryPriority? Priority = null);
 public sealed record SystemSubcategory(int LegacyId, int CategoryLegacyId, string Name, string Icon);
 
 /// <summary>
@@ -18,15 +18,15 @@ public static class SystemCatalog
 
     public static IReadOnlyList<SystemCategory> Categories { get; } =
     [
-        new(1, "Alimentação", "restaurant-outline", CategoryType.Expense),
-        new(2, "Moradia", "home-outline", CategoryType.Expense),
-        new(3, "Transporte", "car-outline", CategoryType.Expense),
-        new(4, "Saúde", "medkit-outline", CategoryType.Expense),
-        new(5, "Educação", "school-outline", CategoryType.Expense),
-        new(6, "Lazer", "game-controller-outline", CategoryType.Expense),
+        new(1, "Alimentação", "restaurant-outline", CategoryType.Expense, CategoryPriority.Essential),
+        new(2, "Moradia", "home-outline", CategoryType.Expense, CategoryPriority.Essential),
+        new(3, "Transporte", "car-outline", CategoryType.Expense, CategoryPriority.Essential),
+        new(4, "Saúde", "medkit-outline", CategoryType.Expense, CategoryPriority.Essential),
+        new(5, "Educação", "school-outline", CategoryType.Expense, CategoryPriority.Important),
+        new(6, "Lazer", "game-controller-outline", CategoryType.Expense, CategoryPriority.Superfluous),
         new(7, "Salário", "cash-outline", CategoryType.Expense),
-        new(8, "Investimentos", "trending-up-outline", CategoryType.Expense),
-        new(9, "Outros", "ellipsis-horizontal-outline", CategoryType.Expense),
+        new(8, "Investimentos", "trending-up-outline", CategoryType.Expense, CategoryPriority.Important),
+        new(9, "Outros", "ellipsis-horizontal-outline", CategoryType.Expense, CategoryPriority.Important),
         new(10, "salario", "pricetag-outline", CategoryType.Expense),
     ];
 

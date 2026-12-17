@@ -29,6 +29,9 @@ public static class TransactionEndpoints
         g.MapPost("/{transactionId:guid}/skip", (Guid transactionId, ClaimsPrincipal p, SkipTransaction useCase, CancellationToken ct) =>
             Run(p, async id => { await useCase.ExecuteAsync(id, transactionId, ct); return Results.NoContent(); }));
 
+        g.MapGet("/{transactionId:guid}/advice", (Guid transactionId, ClaimsPrincipal p, EvaluateExpense useCase, CancellationToken ct) =>
+            Run(p, async id => Results.Ok(await useCase.ExecuteAsync(id, transactionId, ct))));
+
         g.MapDelete("/{transactionId:guid}", (Guid transactionId, ClaimsPrincipal p, DeleteTransaction useCase, CancellationToken ct) =>
             Run(p, async id => { await useCase.ExecuteAsync(id, transactionId, ct); return Results.NoContent(); }));
     }

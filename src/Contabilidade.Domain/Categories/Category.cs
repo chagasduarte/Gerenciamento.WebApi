@@ -13,6 +13,8 @@ public sealed class Category : Entity<Guid>, IAggregateRoot
     public CategoryType Type { get; private set; }
     public string Color { get; private set; } = default!;
     public string Icon { get; private set; } = default!;
+    /// <summary>Prioridade do gasto; nula = ainda não definida pelo usuário.</summary>
+    public CategoryPriority? Priority { get; private set; }
     /// <summary>Id no sistema antigo (`categoria.id`); permite reimportar sem duplicar.</summary>
     public int? LegacyId { get; private set; }
     public DateTime CreatedAt { get; private set; }
@@ -21,10 +23,10 @@ public sealed class Category : Entity<Guid>, IAggregateRoot
 
     private Category() { }
 
-    public static Category Create(Guid userId, string? name, CategoryType type, string? color, string? icon, DateTime now)
+    public static Category Create(Guid userId, string? name, CategoryType type, string? color, string? icon, DateTime now, CategoryPriority? priority = null)
     {
         var category = new Category { Id = Guid.NewGuid(), UserId = userId, CreatedAt = now };
-        category.Apply(name, type, color, icon);
+        category.Apply(name, type, color, icon, priority);
         return category;
     }
 
@@ -32,14 +34,16 @@ public sealed class Category : Entity<Guid>, IAggregateRoot
 
     public void EnsureEditableBy(Guid userId) => CategoryRules.EnsureEditableBy(UserId, userId, "Categorias");
 
-    public void Update(Guid userId, string? name, CategoryType type, string? color, string? icon)
+    public void Update(Guid userId, string? name, CategoryType type, string? color, string? icon, CategoryPriority? priority = null)
     {
         EnsureEditableBy(userId);
-        Apply(name, type, color, icon);
+        Apply(name, type, color, icon, priority);
     }
 
-    private void Apply(string? name, CategoryType type, string? color, string? icon)
+    private void Apply(string? name, CategoryType type, string? color, string? icon, CategoryPriority? priority)
     {
+        if (priority is { } pr && !Enum.IsDefined(pr)) throw new DomainException("Prioridade inválida.");
+        Priority = priority;
         if (!Enum.IsDefined(type)) throw new DomainException("Tipo deve ser despesa ou receita.");
         Name = CategoryRules.Name(name, "categoria");
         Type = type;

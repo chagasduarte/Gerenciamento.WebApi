@@ -140,6 +140,10 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                         .HasMaxLength(60)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Priority")
+                        .HasMaxLength(12)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Type")
                         .IsRequired()
                         .HasMaxLength(10)
@@ -169,6 +173,7 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                             Icon = "restaurant-outline",
                             LegacyId = 1,
                             Name = "Alimentação",
+                            Priority = "Essential",
                             Type = "Expense"
                         },
                         new
@@ -179,6 +184,7 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                             Icon = "home-outline",
                             LegacyId = 2,
                             Name = "Moradia",
+                            Priority = "Essential",
                             Type = "Expense"
                         },
                         new
@@ -189,6 +195,7 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                             Icon = "car-outline",
                             LegacyId = 3,
                             Name = "Transporte",
+                            Priority = "Essential",
                             Type = "Expense"
                         },
                         new
@@ -199,6 +206,7 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                             Icon = "medkit-outline",
                             LegacyId = 4,
                             Name = "Saúde",
+                            Priority = "Essential",
                             Type = "Expense"
                         },
                         new
@@ -209,6 +217,7 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                             Icon = "school-outline",
                             LegacyId = 5,
                             Name = "Educação",
+                            Priority = "Important",
                             Type = "Expense"
                         },
                         new
@@ -219,6 +228,7 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                             Icon = "game-controller-outline",
                             LegacyId = 6,
                             Name = "Lazer",
+                            Priority = "Superfluous",
                             Type = "Expense"
                         },
                         new
@@ -239,6 +249,7 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                             Icon = "trending-up-outline",
                             LegacyId = 8,
                             Name = "Investimentos",
+                            Priority = "Important",
                             Type = "Expense"
                         },
                         new
@@ -249,6 +260,7 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                             Icon = "ellipsis-horizontal-outline",
                             LegacyId = 9,
                             Name = "Outros",
+                            Priority = "Important",
                             Type = "Expense"
                         },
                         new

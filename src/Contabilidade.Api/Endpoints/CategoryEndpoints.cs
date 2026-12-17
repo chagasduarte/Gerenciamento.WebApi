@@ -54,9 +54,9 @@ public static class CategoryEndpoints
     }
 }
 
-public sealed record SaveCategoryRequest(string Name, string Type, string? Color, string? Icon)
+public sealed record SaveCategoryRequest(string Name, string Type, string? Color, string? Icon, string? Priority = null)
 {
-    public SaveCategoryCommand ToCommand() => new(Name, Type, Color, Icon);
+    public SaveCategoryCommand ToCommand() => new(Name, Type, Color, Icon, Priority);
 }
 
 public sealed record SaveSubcategoryRequest(string Name, string? Color, string? Icon)
