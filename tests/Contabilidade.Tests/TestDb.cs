@@ -17,6 +17,8 @@ public sealed class TestDb : IDisposable
     public BudgetRepository Budgets { get; }
     public LoanRepository Loans { get; }
     public GoalRepository Goals { get; }
+    public AccountRepository Accounts { get; }
+    public InvestmentRepository Investments { get; }
     public TransactionRepository Transactions { get; }
     public FixedClock Clock { get; } = new();
 
@@ -31,6 +33,8 @@ public sealed class TestDb : IDisposable
         Budgets = new BudgetRepository(Db);
         Loans = new LoanRepository(Db);
         Goals = new GoalRepository(Db);
+        Accounts = new AccountRepository(Db);
+        Investments = new InvestmentRepository(Db);
         Transactions = new TransactionRepository(Db);
     }
 

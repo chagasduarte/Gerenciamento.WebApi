@@ -70,6 +70,7 @@ app.MapAi();
 app.MapBudgets();
 app.MapLoans();
 app.MapGoals();
+app.MapWealth();
 app.MapReports();
 app.MapDashboard();
 

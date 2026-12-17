@@ -197,6 +197,8 @@ public sealed class Loan : Entity<Guid>, IAggregateRoot
 public interface ILoanRepository
 {
     Task<List<Loan>> ListAsync(Guid userId, CancellationToken ct);
+    /// <summary>Soma das parcelas ainda não pagas de todos os contratos do usuário.</summary>
+    Task<decimal> OutstandingDebtAsync(Guid userId, CancellationToken ct);
     /// <summary>Contrato do usuário com parcelas e pagamentos, rastreado para alteração.</summary>
     Task<Loan?> GetAsync(Guid id, Guid userId, CancellationToken ct);
     /// <summary>Ids antigos dos contratos já importados.</summary>

@@ -1,5 +1,7 @@
 using Contabilidade.Application.Abstractions;
 using Contabilidade.Domain.Budgets;
+using Contabilidade.Domain.Accounts;
+using Contabilidade.Domain.Investments;
 using Contabilidade.Domain.Goals;
 using Contabilidade.Domain.Loans;
 using Contabilidade.Domain.Cards;
@@ -30,6 +32,8 @@ public static class DependencyInjection
         s.AddScoped<IBudgetRepository, BudgetRepository>();
         s.AddScoped<ILoanRepository, LoanRepository>();
         s.AddScoped<IGoalRepository, GoalRepository>();
+        s.AddScoped<IAccountRepository, AccountRepository>();
+        s.AddScoped<IInvestmentRepository, InvestmentRepository>();
 
         s.Configure<Ai.AiOptions>(config.GetSection(Ai.AiOptions.Section));
         s.AddHttpClient<Application.Ai.IAiChat, Ai.OpenAiChat>(c => c.Timeout = TimeSpan.FromSeconds(120));

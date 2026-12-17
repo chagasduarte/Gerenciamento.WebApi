@@ -1,6 +1,7 @@
 using System.Globalization;
 using Contabilidade.Application.Categories;
 using Contabilidade.Application.Common;
+using Contabilidade.Domain.Accounts;
 using Contabilidade.Domain.Budgets;
 using Contabilidade.Domain.Categories;
 using Contabilidade.Domain.Common;
@@ -19,7 +20,8 @@ public sealed record ExpenseAdviceDto(string Verdict, string Title, string Messa
 /// dados do usuário (renda do mês, orçamento da categoria, prioridade), sem depender de IA para os números.
 /// </summary>
 public sealed class EvaluateExpense(
-    ITransactionRepository transactions, ICategoryRepository categories, IBudgetRepository budgets, IUserRepository users)
+    ITransactionRepository transactions, ICategoryRepository categories, IBudgetRepository budgets, IUserRepository users,
+    IAccountRepository accounts)
 {
     private static readonly CultureInfo Br = new("pt-BR");
 
@@ -56,6 +58,8 @@ public sealed class EvaluateExpense(
                 "Não encontrei receitas neste mês (nem nos três anteriores). Cadastre sua renda para eu avaliar se o gasto cabe no seu orçamento.",
                 [new("Gasto", Money(tx.Amount))], null);
 
+        var reserve = (await accounts.ListAsync(userId, ct)).Sum(a => a.Balance);
+        var thinReserve = reserve < expenses; // guardado em contas não cobre nem 1 mês de despesas
         var priority = category?.Priority ?? CategoryPriority.Important;
         var leftover = income - expenses;
         var share = inCategory / income;
@@ -70,6 +74,7 @@ public sealed class EvaluateExpense(
             new("Renda do mês", Money(income)),
             new("Sobra do mês", Money(leftover)),
         };
+        if (reserve != 0) facts.Add(new("Guardado em contas", $"{Money(reserve)} ({(expenses > 0 ? (reserve / expenses).ToString("0.#", Br) : "—")} mês(es) de despesas)"));
         if (category is not null)
         {
             facts.Add(new($"Total em {name}", $"{Money(inCategory)} ({Pct(share)} da renda; referência até {Pct(cap)})"));
@@ -92,7 +97,7 @@ public sealed class EvaluateExpense(
             else if (leftover < income * 0.10m || nearBudget || share > cap)
             {
                 verdict = "attention"; title = "Atenção com gastos não prioritários";
-                message = $"{tx.Description} é um gasto não prioritário e o orçamento está apertado: sobram {Money(leftover)} no mês ({Pct(Math.Max(leftover, 0) / income)} da renda). Considere adiar.";
+                message = $"{tx.Description} é um gasto não prioritário e o orçamento está apertado: sobram {Money(leftover)} no mês ({Pct(Math.Max(leftover, 0) / income)} da renda). Considere adiar.{(thinReserve ? " Além disso, o que você tem guardado em contas não cobre um mês de despesas." : "")}";
             }
             else
             {

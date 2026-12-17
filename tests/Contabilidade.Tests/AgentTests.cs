@@ -27,7 +27,10 @@ public class AgentTests
             new ListMonthTransactions(t.Transactions, t.Categories, t.Cards, t.Users, window, t.Clock),
             new GetMonthSummary(t.Transactions, t.Users, t.Categories, window),
             new ListCards(t.Cards, t.Users, t.Transactions),
-            new ListCategories(t.Categories, t.Users));
+            new ListCategories(t.Categories, t.Users),
+            new Contabilidade.Application.Wealth.ListAccounts(t.Accounts, t.Users),
+            new Contabilidade.Application.Wealth.ListInvestments(t.Investments, t.Users),
+            new Contabilidade.Application.Wealth.GetNetWorth(t.Accounts, t.Investments, t.Loans, t.Users));
     }
 
     private static Task Seed(TestDb t, Guid user, string desc, decimal amount) =>
@@ -100,5 +103,22 @@ public class AgentTests
         Assert.Equal(422, ex.Status);
         Assert.Equal(5, loop.Calls.Count);
         await Assert.ThrowsAsync<AiException>(() => Agent(t, loop).ExecuteAsync(u, "  ", null, default));
+    }
+
+    [Fact]
+    public async Task Ferramenta_patrimonio_devolve_so_os_dados_do_usuario()
+    {
+        using var t = new TestDb();
+        var me = (await t.AddRegisteredUserAsync("eu@example.com", "11144477735")).Id;
+        var other = (await t.AddRegisteredUserAsync("outro@example.com", "52998224725")).Id;
+        await new Contabilidade.Application.Wealth.CreateAccount(t.Accounts, t.Users, t.Clock).ExecuteAsync(me, new("Corrente", "checking", 1234m), default);
+        await new Contabilidade.Application.Wealth.CreateAccount(t.Accounts, t.Users, t.Clock).ExecuteAsync(other, new("Do outro", "checking", 987654m), default);
+        var chat = new ScriptedChat(true, """{"tool":"patrimonio","args":{}}""", """{"answer":"ok"}""");
+
+        await Agent(t, chat).ExecuteAsync(me, "quanto tenho guardado?", null, default);
+
+        var result = chat.Calls[1][^1].Text;
+        Assert.Contains("1234", result);
+        Assert.DoesNotContain("987654", result);
     }
 }

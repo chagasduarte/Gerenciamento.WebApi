@@ -18,6 +18,41 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
+            modelBuilder.Entity("Contabilidade.Domain.Accounts.Account", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("Balance")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("accounts", (string)null);
+                });
+
             modelBuilder.Entity("Contabilidade.Domain.Budgets.Budget", b =>
                 {
                     b.Property<Guid>("Id")
@@ -514,6 +549,49 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                     b.ToTable("goals", (string)null);
                 });
 
+            modelBuilder.Entity("Contabilidade.Domain.Investments.Investment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("CurrentValue")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Institution")
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("InvestedAmount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("investments", (string)null);
+                });
+
             modelBuilder.Entity("Contabilidade.Domain.Loans.Loan", b =>
                 {
                     b.Property<Guid>("Id")
@@ -791,6 +869,15 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                     b.ToTable("users", (string)null);
                 });
 
+            modelBuilder.Entity("Contabilidade.Domain.Accounts.Account", b =>
+                {
+                    b.HasOne("Contabilidade.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Contabilidade.Domain.Budgets.Budget", b =>
                 {
                     b.HasOne("Contabilidade.Domain.Categories.Category", null)
@@ -843,6 +930,15 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("Contabilidade.Domain.Goals.Goal", b =>
+                {
+                    b.HasOne("Contabilidade.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Contabilidade.Domain.Investments.Investment", b =>
                 {
                     b.HasOne("Contabilidade.Domain.Users.User", null)
                         .WithMany()

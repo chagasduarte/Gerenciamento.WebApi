@@ -5,6 +5,7 @@ using Contabilidade.Application.Categories;
 using Contabilidade.Application.Common;
 using Contabilidade.Application.Dashboard;
 using Contabilidade.Application.Transactions;
+using Contabilidade.Application.Wealth;
 using Contabilidade.Domain.Users;
 
 namespace Contabilidade.Application.Ai;
@@ -19,7 +20,8 @@ public sealed record AgentReply(string Answer, SuggestedTransaction? Suggestion)
 /// </summary>
 public sealed class AskAgent(
     IUserRepository users, IAiChat chat, IClock clock,
-    ListMonthTransactions listMonth, GetMonthSummary summary, ListCards listCards, ListCategories listCategories)
+    ListMonthTransactions listMonth, GetMonthSummary summary, ListCards listCards, ListCategories listCategories,
+    ListAccounts listAccounts, ListInvestments listInvestments, GetNetWorth netWorth)
 {
     private const int MaxSteps = 5, MaxHistory = 6, MaxItems = 30;
 
@@ -112,6 +114,17 @@ public sealed class AskAgent(
                 }
                 case "listar_cartoes":
                     return Json((await listCards.ExecuteAsync(userId, ct)).Select(c => new { nome = c.Name, limite = c.Limit, comprometido = c.Committed, disponivel = c.Available, diaFechamento = c.InvoiceDay }));
+                case "listar_contas":
+                    return Json((await listAccounts.ExecuteAsync(userId, ct)).Select(a => new { nome = a.Name, tipo = a.Type, saldo = a.Balance }));
+                case "listar_investimentos":
+                    return Json((await listInvestments.ExecuteAsync(userId, ct)).Select(i => new { nome = i.Name, tipo = i.Type, instituicao = i.Institution,
+                        aplicado = i.InvestedAmount, valorAtual = i.CurrentValue, lucro = i.Profit, rentabilidadePercentual = i.ProfitPercent }));
+                case "patrimonio":
+                {
+                    var n = await netWorth.ExecuteAsync(userId, ct);
+                    return Json(new { contas = n.Accounts, investimentosAplicado = n.InvestedAmount, investimentosValorAtual = n.InvestmentsValue,
+                        lucroInvestimentos = n.InvestmentsProfit, dividaEmprestimos = n.LoanDebt, patrimonioTotal = n.Total });
+                }
                 case "listar_categorias":
                     return Json((await listCategories.ExecuteAsync(userId, ct)).Select(c => new { nome = c.Name, tipo = c.Type == "Income" ? "entrada" : "saida" }));
                 default:
@@ -136,6 +149,9 @@ public sealed class AskAgent(
         - listar_lancamentos {"year":2026,"month":12,"tipo":"entrada|saida","limite":30}: lançamentos do mês e totais.
         - listar_cartoes {}: cartões, limite e valor comprometido.
         - listar_categorias {}: categorias do usuário.
+        - listar_contas {}: contas bancárias e saldos (dinheiro guardado).
+        - listar_investimentos {}: investimentos, valor aplicado, valor atual e rentabilidade.
+        - patrimonio {}: total em contas, investimentos, dívida de empréstimos e patrimônio.
         Nunca invente valores: se precisar de números, use uma ferramenta e responda com o que ela devolveu.
         REGRA: qualquer pergunta sobre os dados do usuário (gastos, saldo, cartões, categorias, lançamentos) exige PRIMEIRO uma consulta; nunca responda "consultar" nem prometa consultar. Só use "answer" depois de receber o RESULTADO DA FERRAMENTA, ou para conversa que não envolve dados.
         Exemplos:
@@ -143,6 +159,10 @@ public sealed class AskAgent(
         Você: {"tool":"listar_cartoes","args":{}}
         Usuário: quanto gastei em novembro de 2026?
         Você: {"tool":"resumo_mes","args":{"year":2026,"month":11}}
+        Usuário: quanto tenho investido?
+        Você: {"tool":"listar_investimentos","args":{}}
+        Usuário: quanto dinheiro tenho guardado?
+        Você: {"tool":"patrimonio","args":{}}
         Usuário: quais foram minhas entradas este mês?
         Você: {"tool":"listar_lancamentos","args":{"tipo":"entrada"}}
         (depois do RESULTADO DA FERRAMENTA) Você: {"answer":"Você tem 2 cartões: ..."}

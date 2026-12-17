@@ -10,7 +10,7 @@ public class ExpenseAdviceTests
     private static readonly Guid Food = SystemCatalog.CategoryId(1);   // Alimentação (essencial)
     private static readonly Guid Leisure = SystemCatalog.CategoryId(6); // Lazer (supérfluo)
 
-    private static EvaluateExpense Advice(TestDb t) => new(t.Transactions, t.Categories, t.Budgets, t.Users);
+    private static EvaluateExpense Advice(TestDb t) => new(t.Transactions, t.Categories, t.Budgets, t.Users, t.Accounts);
 
     private static async Task<Guid> Add(TestDb t, Guid user, string type, string desc, decimal amount, Guid? cat = null, string date = "2026-12-10")
     {
@@ -123,5 +123,19 @@ public class ExpenseAdviceTests
 
         var system = (await new ListCategories(t.Categories, t.Users).ExecuteAsync(u, default)).Single(x => x.Name == "Moradia");
         Assert.Equal("Essential", system.Priority);
+    }
+
+    [Fact]
+    public async Task Reserva_em_contas_aparece_no_parecer()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        await new Contabilidade.Application.Wealth.CreateAccount(t.Accounts, t.Users, t.Clock).ExecuteAsync(u, new("Poupança", "savings", 500m), default);
+        await Add(t, u, "income", "Salário", 5000m);
+        var id = await Add(t, u, "expense", "Compras do mês", 900m, Food);
+
+        var a = await Advice(t).ExecuteAsync(u, id, default);
+
+        Assert.Contains(a.Facts, f => f.Label == "Guardado em contas");
     }
 }

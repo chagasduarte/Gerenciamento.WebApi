@@ -10,6 +10,11 @@ public sealed class LoanRepository(AppDbContext db) : ILoanRepository
             // SQLite não ordena DateOnly/DateTime de forma confiável em SQL; ordena em memória.
             .OrderByDescending(l => l.ContractedAt).ThenByDescending(l => l.CreatedAt).ToList();
 
+    public async Task<decimal> OutstandingDebtAsync(Guid userId, CancellationToken ct) =>
+        // SQLite não soma decimal no servidor: traz os valores e soma em memória.
+        (await db.Loans.Where(l => l.UserId == userId).SelectMany(l => l.Installments)
+            .Where(i => i.Status != InstallmentStatus.Paid).Select(i => i.OriginalAmount).ToListAsync(ct)).Sum();
+
     public Task<Loan?> GetAsync(Guid id, Guid userId, CancellationToken ct) =>
         db.Loans.Include(l => l.Installments).Include(l => l.Payments)
             .FirstOrDefaultAsync(l => l.Id == id && l.UserId == userId, ct);

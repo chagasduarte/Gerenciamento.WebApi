@@ -1,3 +1,5 @@
+using Contabilidade.Domain.Accounts;
+using Contabilidade.Domain.Investments;
 using Contabilidade.Domain.Cards;
 using Contabilidade.Domain.Budgets;
 using Contabilidade.Domain.Goals;
@@ -19,6 +21,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Budget> Budgets => Set<Budget>();
     public DbSet<Loan> Loans => Set<Loan>();
     public DbSet<Goal> Goals => Set<Goal>();
+    public DbSet<Account> Accounts => Set<Account>();
+    public DbSet<Investment> Investments => Set<Investment>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -132,6 +136,34 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(x => x.SavedAmount).HasPrecision(14, 2);
             e.HasIndex(x => x.UserId);
             e.HasIndex(x => new { x.UserId, x.LegacyId }).IsUnique();
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<Account>(e =>
+        {
+            e.ToTable("accounts");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Name).HasMaxLength(80).IsRequired();
+            e.Property(x => x.Type).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.Balance).HasPrecision(14, 2);
+            e.HasIndex(x => x.UserId);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<Investment>(e =>
+        {
+            e.ToTable("investments");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Name).HasMaxLength(80).IsRequired();
+            e.Property(x => x.Type).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Institution).HasMaxLength(80);
+            e.Property(x => x.InvestedAmount).HasPrecision(14, 2);
+            e.Property(x => x.CurrentValue).HasPrecision(14, 2);
+            e.Ignore(x => x.Profit);
+            e.Ignore(x => x.ProfitPercent);
+            e.HasIndex(x => x.UserId);
             e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
