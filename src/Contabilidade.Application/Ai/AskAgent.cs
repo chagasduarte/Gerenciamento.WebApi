@@ -137,5 +137,16 @@ public sealed class AskAgent(
         - listar_cartoes {}: cartões, limite e valor comprometido.
         - listar_categorias {}: categorias do usuário.
         Nunca invente valores: se precisar de números, use uma ferramenta e responda com o que ela devolveu.
+        REGRA: qualquer pergunta sobre os dados do usuário (gastos, saldo, cartões, categorias, lançamentos) exige PRIMEIRO uma consulta; nunca responda "consultar" nem prometa consultar. Só use "answer" depois de receber o RESULTADO DA FERRAMENTA, ou para conversa que não envolve dados.
+        Exemplos:
+        Usuário: quais são meus cartões?
+        Você: {"tool":"listar_cartoes","args":{}}
+        Usuário: quanto gastei em novembro de 2026?
+        Você: {"tool":"resumo_mes","args":{"year":2026,"month":11}}
+        Usuário: quais foram minhas entradas este mês?
+        Você: {"tool":"listar_lancamentos","args":{"tipo":"entrada"}}
+        (depois do RESULTADO DA FERRAMENTA) Você: {"answer":"Você tem 2 cartões: ..."}
+        Usuário: uber 32,90 hoje
+        Você: {"propose":{"tipo":"saida","descricao":"Uber","valor":32.90,"categoria":"Transporte","data":"{{{today:yyyy-MM-dd}}}","ispaycart":false},"answer":"Preparei o lançamento. Confirme para salvar."}
         """;
 }
