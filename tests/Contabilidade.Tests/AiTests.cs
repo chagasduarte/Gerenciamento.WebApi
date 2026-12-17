@@ -6,6 +6,7 @@ public class AiTests
 {
     private sealed class FakeChat(params string[] replies) : IAiChat
     {
+        public bool KeepsDataLocal { get; init; }
         private int _i;
         public List<IReadOnlyList<ChatMessage>> Calls { get; } = [];
         public bool? LastVision { get; private set; }

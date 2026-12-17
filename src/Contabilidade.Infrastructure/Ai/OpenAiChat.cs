@@ -12,22 +12,30 @@ namespace Contabilidade.Infrastructure.Ai;
 public sealed class AiOptions
 {
     public const string Section = "Ai";
+    /// <summary>API compatível com OpenAI: Groq (padrão) ou um Ollama local (http://ollama:11434/v1).</summary>
+    public string BaseUrl { get; set; } = "https://api.groq.com/openai/v1";
+    /// <summary>true quando o modelo roda no próprio servidor: só então o agente pode ver os dados do usuário.</summary>
+    public bool Local { get; set; }
     public string ApiKey { get; set; } = "";
     public string TextModel { get; set; } = "openai/gpt-oss-20b";
     public string VisionModel { get; set; } = "";
 }
 
-/// <summary>Groq (API compatível com OpenAI), o mesmo provedor do sistema original.</summary>
-public sealed class GroqChat(HttpClient http, IOptions<AiOptions> options, ILogger<GroqChat> log) : IAiChat
+/// <summary>Modelo de linguagem por API compatível com OpenAI (Groq, como no sistema original, ou Ollama local).</summary>
+public sealed class OpenAiChat(HttpClient http, IOptions<AiOptions> options, ILogger<OpenAiChat> log) : IAiChat
 {
+    public bool KeepsDataLocal => options.Value.Local;
+
     public async Task<string> CompleteJsonAsync(IReadOnlyList<ChatMessage> messages, bool vision, CancellationToken ct)
     {
         var o = options.Value;
-        if (string.IsNullOrWhiteSpace(o.ApiKey))
+        if (!o.Local && string.IsNullOrWhiteSpace(o.ApiKey))
         {
             log.LogError("Ai:ApiKey não configurada.");
             throw new AiException("O assistente de IA não está disponível no momento.", 503, "IA_INDISPONIVEL");
         }
+        if (string.IsNullOrWhiteSpace(o.TextModel))
+            throw new AiException("O assistente de IA não está disponível no momento.", 503, "IA_INDISPONIVEL");
         if (vision && string.IsNullOrWhiteSpace(o.VisionModel))
         {
             log.LogError("Foto enviada, mas Ai:VisionModel não está configurado.");
@@ -50,11 +58,11 @@ public sealed class GroqChat(HttpClient http, IOptions<AiOptions> options, ILogg
             }).ToArray()),
         };
 
-        using var req = new HttpRequestMessage(HttpMethod.Post, "https://api.groq.com/openai/v1/chat/completions")
+        using var req = new HttpRequestMessage(HttpMethod.Post, o.BaseUrl.TrimEnd('/') + "/chat/completions")
         {
             Content = JsonContent.Create(body),
         };
-        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", o.ApiKey);
+        if (!string.IsNullOrWhiteSpace(o.ApiKey)) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", o.ApiKey);
 
         HttpResponseMessage res;
         try { res = await http.SendAsync(req, ct); }

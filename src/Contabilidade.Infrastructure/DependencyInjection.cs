@@ -32,7 +32,7 @@ public static class DependencyInjection
         s.AddScoped<IGoalRepository, GoalRepository>();
 
         s.Configure<Ai.AiOptions>(config.GetSection(Ai.AiOptions.Section));
-        s.AddHttpClient<Application.Ai.IAiChat, Ai.GroqChat>(c => c.Timeout = TimeSpan.FromSeconds(30));
+        s.AddHttpClient<Application.Ai.IAiChat, Ai.OpenAiChat>(c => c.Timeout = TimeSpan.FromSeconds(120));
 
         s.AddSingleton<IClock, SystemClock>();
         s.AddSingleton<ITokenService, JwtTokenService>();

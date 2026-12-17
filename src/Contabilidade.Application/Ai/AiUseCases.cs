@@ -17,6 +17,9 @@ public sealed record ChatMessage(string Role, string Text, string? ImageDataUrl 
 /// <summary>Modelo de linguagem por trás do assistente. Devolve o JSON bruto da resposta.</summary>
 public interface IAiChat
 {
+    /// <summary>true quando o modelo roda no próprio servidor (os dados do usuário não saem dele).</summary>
+    bool KeepsDataLocal { get; }
+
     /// <param name="vision">true quando alguma mensagem leva imagem (usa o modelo de visão).</param>
     Task<string> CompleteJsonAsync(IReadOnlyList<ChatMessage> messages, bool vision, CancellationToken ct);
 }

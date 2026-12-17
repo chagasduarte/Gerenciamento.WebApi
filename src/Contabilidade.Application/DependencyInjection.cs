@@ -22,6 +22,7 @@ public static class DependencyInjection
         s.AddScoped<UpdateProfile>();
         s.AddScoped<RecurrenceWindow>();
         s.AddScoped<Ai.SuggestTransaction>();
+        s.AddScoped<Ai.AskAgent>();
         s.AddScoped<SkipTransaction>();
         s.AddScoped<GetCardInvoice>();
         s.AddScoped<PayCardInvoice>();
