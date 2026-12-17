@@ -38,6 +38,7 @@ public static class LegacyImportCommand
             Console.WriteLine($"Orçamentos: {summary.BudgetsImported} importados.");
             Console.WriteLine($"Objetivos: {summary.GoalsImported} importados.");
             Console.WriteLine($"Empréstimos: {summary.LoansImported} importados.");
+            Console.WriteLine($"Planejados recorrentes: {summary.PlannedImported} importados.");
             Console.WriteLine($"Lançamentos: {summary.TransactionsImported} importados, {summary.TransactionsSkipped} já existiam; {summary.TransactionsCategorized} com categoria.");
             return 0;
         }

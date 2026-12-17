@@ -192,4 +192,14 @@ public sealed class Transaction : Entity<Guid>, IAggregateRoot
             CreatedAt = now
         };
     }
+
+    /// <summary>Ocorrência pendente de uma série importada do sistema antigo (o id antigo vira o id novo).</summary>
+    public static Transaction ImportPlanned(Guid id, Guid recurrenceId, DateOnly? recurrenceEnd, Guid userId, TransactionType type,
+        string description, decimal amount, DateOnly date, Guid? categoryId, DateTime now)
+    {
+        var tx = Create(userId, type, description, amount, date, null, TransactionStatus.Pending, null, null, null, now, categoryId, null);
+        tx.Id = id;
+        tx.JoinSeries(recurrenceId, recurrenceEnd);
+        return tx;
+    }
 }

@@ -1,3 +1,4 @@
+using Contabilidade.Application.Legacy;
 using Contabilidade.Application.Transactions;
 using Contabilidade.Domain.Common;
 
@@ -143,5 +144,36 @@ public class RecurrenceTests
 
         await Assert.ThrowsAsync<DomainException>(() =>
             Create(t).ExecuteAsync(u, new("expense", "Parcelado", 300m, new DateOnly(2026, 12, 5), null, null, null, null, 3, null, "monthly", null), default));
+    }
+
+    [Fact]
+    public async Task Importacao_legada_traz_planejados_mensais_em_aberto_uma_unica_vez()
+    {
+        using var t = new TestDb();
+        var u = await t.AddRegisteredUserAsync();
+        // Série A: raiz pendente + 1 filha. Série B: raiz liquidada (já é lançamento) + 1 filha pendente. C: semanal (fora do escopo).
+        var json = $$"""
+        {"user":{"id":1,"email":"{{u.Email.Value}}","nome":"x"},"cards":[],"transactions":[],
+         "planned":[
+          {"id":"00000000-0000-0000-0000-00000000000a","descricao":"Aluguel","tipo":"DESPESA","valor":1500,"data_prevista":"2026-12-05","idcategoria":null,"recorrencia":"MENSAL","data_limite_recorrencia":"2027-06-05","status":"PENDING","parent_recurrence_id":null},
+          {"id":"00000000-0000-0000-0000-0000000000a1","descricao":"Aluguel","tipo":"DESPESA","valor":1500,"data_prevista":"2027-01-05","idcategoria":null,"recorrencia":"MENSAL","data_limite_recorrencia":"2027-06-05","status":"PENDING","parent_recurrence_id":"00000000-0000-0000-0000-00000000000a"},
+          {"id":"00000000-0000-0000-0000-00000000000b","descricao":"Salário","tipo":"RECEITA","valor":5000,"data_prevista":"2026-11-30","idcategoria":null,"recorrencia":"MENSAL","data_limite_recorrencia":null,"status":"SETTLED","parent_recurrence_id":null},
+          {"id":"00000000-0000-0000-0000-0000000000b1","descricao":"Salário","tipo":"RECEITA","valor":5000,"data_prevista":"2026-12-30","idcategoria":null,"recorrencia":"MENSAL","data_limite_recorrencia":null,"status":"PENDING","parent_recurrence_id":"00000000-0000-0000-0000-00000000000b"},
+          {"id":"00000000-0000-0000-0000-00000000000c","descricao":"Semanal","tipo":"DESPESA","valor":10,"data_prevista":"2026-12-20","idcategoria":null,"recorrencia":"SEMANAL","data_limite_recorrencia":null,"status":"PENDING","parent_recurrence_id":null}
+         ]}
+        """;
+        var importer = new ImportLegacyData(t.Users, t.Cards, t.Transactions, t.Categories, t.Budgets, t.Goals, t.Loans, t.Clock);
+        var data = System.Text.Json.JsonSerializer.Deserialize<LegacyExport>(json)!;
+
+        Assert.Equal(3, (await importer.ExecuteAsync(data, null, default)).PlannedImported);
+        Assert.Equal(0, (await importer.ExecuteAsync(data, null, default)).PlannedImported);
+
+        var dec = (await List(t).ExecuteAsync(u.Id, 2026, 12, default)).Items;
+        Assert.Contains(dec, i => i.Description == "Aluguel" && i.IsRecurring);
+        Assert.Contains(dec, i => i.Description == "Salário" && i.Type == "Income");
+        Assert.DoesNotContain(dec, i => i.Description == "Semanal");
+        // A janela segue a partir da série importada: fevereiro do aluguel nasce, mas só até a data limite.
+        Assert.Single((await List(t).ExecuteAsync(u.Id, 2027, 2, default)).Items, i => i.Description == "Aluguel");
+        Assert.Single((await List(t).ExecuteAsync(u.Id, 2027, 3, default)).Items, i => i.Description == "Salário");
     }
 }

@@ -99,6 +99,18 @@ public sealed record LegacyLoan(
     [property: JsonPropertyName("installments")] List<LegacyLoanInstallment> Installments,
     [property: JsonPropertyName("payments")] List<LegacyLoanPayment> Payments);
 
+public sealed record LegacyPlanned(
+    [property: JsonPropertyName("id")] Guid Id,
+    [property: JsonPropertyName("descricao")] string Descricao,
+    [property: JsonPropertyName("tipo")] string Tipo,
+    [property: JsonPropertyName("valor")] decimal Valor,
+    [property: JsonPropertyName("data_prevista")] DateOnly DataPrevista,
+    [property: JsonPropertyName("idcategoria")] int? IdCategoria,
+    [property: JsonPropertyName("recorrencia")] string Recorrencia,
+    [property: JsonPropertyName("data_limite_recorrencia")] DateOnly? DataLimite,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("parent_recurrence_id")] Guid? ParentId);
+
 public sealed record LegacyExport(
     [property: JsonPropertyName("user")] LegacyUser User,
     [property: JsonPropertyName("cards")] List<LegacyCard> Cards,
@@ -107,11 +119,12 @@ public sealed record LegacyExport(
     [property: JsonPropertyName("subcategories")] List<LegacySubcategory>? Subcategories = null,
     [property: JsonPropertyName("budgets")] List<LegacyBudget>? Budgets = null,
     [property: JsonPropertyName("goals")] List<LegacyGoal>? Goals = null,
-    [property: JsonPropertyName("loans")] List<LegacyLoan>? Loans = null);
+    [property: JsonPropertyName("loans")] List<LegacyLoan>? Loans = null,
+    [property: JsonPropertyName("planned")] List<LegacyPlanned>? Planned = null);
 
 public sealed record ImportSummary(
     int CardsCreated, int CardsLinked, int TransactionsImported, int TransactionsSkipped,
-    int CategoriesCreated = 0, int SubcategoriesCreated = 0, int TransactionsCategorized = 0, int BudgetsImported = 0, int GoalsImported = 0, int LoansImported = 0);
+    int CategoriesCreated = 0, int SubcategoriesCreated = 0, int TransactionsCategorized = 0, int BudgetsImported = 0, int GoalsImported = 0, int LoansImported = 0, int PlannedImported = 0);
 
 /// <summary>
 /// Vincula os dados do usuário do sistema antigo ao usuário novo (casado por e-mail) e importa cartões e
@@ -264,10 +277,34 @@ public sealed class ImportLegacyData(
             loansAdded++;
         }
 
-        await transactions.AddRangeAsync(toAdd, ct);
+        // Lançamentos planejados recorrentes (mensais): só as ocorrências ainda em aberto; as liquidadas já são lançamentos.
+        var knownSeries = (await transactions.ListRecurringAsync(user.Id, ct)).Select(t => t.Id).ToHashSet();
+        var plannedAdded = new List<Transaction>();
+        foreach (var lp in data.Planned ?? [])
+        {
+            if (!string.Equals(lp.Recorrencia, "MENSAL", StringComparison.OrdinalIgnoreCase)) continue;
+            var open = lp.Status.ToUpperInvariant() is "PENDING" or "SKIPPED" or "CANCELLED";
+            if (!open || knownSeries.Contains(lp.Id)) continue;
+            var type = lp.Tipo.ToUpperInvariant() switch
+            {
+                "RECEITA" => TransactionType.Income,
+                "DESPESA" => TransactionType.Expense,
+                _ => throw new DomainException($"Planejado {lp.Id}: tipo desconhecido '{lp.Tipo}'.")
+            };
+            Guid? categoryId = null;
+            if (lp.IdCategoria is { } lc)
+                categoryId = categoryIds.TryGetValue(lc, out var pc)
+                    ? pc : throw new DomainException($"Planejado {lp.Id}: categoria {lc} não encontrada na exportação.");
+            var tx = Transaction.ImportPlanned(lp.Id, lp.ParentId ?? lp.Id, lp.DataLimite, user.Id, type, lp.Descricao, lp.Valor, lp.DataPrevista,
+                categoryId, now);
+            if (!lp.Status.Equals("PENDING", StringComparison.OrdinalIgnoreCase)) tx.CancelOccurrence();
+            plannedAdded.Add(tx);
+        }
+
+        await transactions.AddRangeAsync(toAdd.Concat(plannedAdded).ToList(), ct);
         await transactions.SaveChangesAsync(ct); // um único commit: tudo ou nada
         return new ImportSummary(created, linked, toAdd.Count, skipped,
-            categoriesCreated, subcategoriesCreated, categorized + toAdd.Count(t => t.CategoryId is not null), budgetsAdded, goalsAdded, loansAdded);
+            categoriesCreated, subcategoriesCreated, categorized + toAdd.Count(t => t.CategoryId is not null), budgetsAdded, goalsAdded, loansAdded, plannedAdded.Count);
     }
 
     private async Task<(Dictionary<int, Guid> Ids, int Created)> ImportCategories(
