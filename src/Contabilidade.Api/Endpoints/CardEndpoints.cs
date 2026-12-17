@@ -39,7 +39,7 @@ public static class CardEndpoints
     }
 }
 
-public sealed record SaveCardRequest(string Name, decimal Limit, int InvoiceDay, int? DueDay)
+public sealed record SaveCardRequest(string Name, decimal Limit, int InvoiceDay, int? DueDay, string? Brand, string? Color)
 {
-    public SaveCardCommand ToCommand() => new(Name, Limit, InvoiceDay, DueDay);
+    public SaveCardCommand ToCommand() => new(Name, Limit, InvoiceDay, DueDay, Brand, Color);
 }

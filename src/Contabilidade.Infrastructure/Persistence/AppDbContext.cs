@@ -28,6 +28,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.HasKey(x => x.Id);
             e.Property(x => x.Name).HasMaxLength(60).IsRequired();
             e.Property(x => x.Limit).HasPrecision(12, 2);
+            e.Property(x => x.Brand).HasMaxLength(30);
+            e.Property(x => x.Color).HasMaxLength(7);
             e.HasIndex(x => x.UserId);
             e.HasIndex(x => new { x.UserId, x.LegacyId }).IsUnique();
             e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
