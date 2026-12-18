@@ -20,9 +20,26 @@ public static class StatementImportEndpoints
         g.MapPost("/categorize", (StatementCategorizeRequest body, ClaimsPrincipal p, CategorizeStatementItems useCase, CancellationToken ct) =>
             Run(p, userId => useCase.ExecuteAsync(userId, body.Items?.Select(i => new CategorizeItem(i.Description, i.Type)).ToList(), ct)));
 
-        g.MapPost("", (StatementImportRequest body, ClaimsPrincipal p, ImportStatement useCase, CancellationToken ct) =>
-            Run(p, userId => useCase.ExecuteAsync(userId,
-                body.Items?.Select(i => new StatementItemCommand(i.Type, i.Description, i.Amount, i.Date, i.CategoryId)).ToList(), ct)));
+        // Confirmar não grava na hora: entrega a importação à fila (RabbitMQ) e devolve um recibo para acompanhar.
+        g.MapPost("", async (StatementImportRequest body, ClaimsPrincipal p, SubmitStatementImport useCase, CancellationToken ct) =>
+        {
+            var result = await RunResult(p, userId => useCase.ExecuteAsync(userId,
+                body.Items?.Select(i => new StatementItemCommand(i.Type, i.Description, i.Amount, i.Date, i.CategoryId)).ToList(), ct));
+            return result;
+        });
+
+        g.MapGet("/jobs/{id:guid}", (Guid id, ClaimsPrincipal p, GetImportJob useCase, CancellationToken ct) =>
+            Run(p, userId => useCase.ExecuteAsync(userId, id, ct)));
+    }
+
+    private static async Task<IResult> RunResult(ClaimsPrincipal p, Func<Guid, Task<ImportJobDto>> action)
+    {
+        var sub = p.FindFirstValue(ClaimTypes.NameIdentifier) ?? p.FindFirstValue("sub");
+        if (!Guid.TryParse(sub, out var userId)) return Results.Unauthorized();
+        try { var job = await action(userId); return Results.Accepted($"/api/imports/statement/jobs/{job.Id}", job); }
+        catch (AuthException) { return Results.Unauthorized(); }
+        catch (QueueUnavailableException ex) { return Results.Json(new { error = ex.Message, code = "FILA_INDISPONIVEL" }, statusCode: 503); }
+        catch (DomainException ex) { return Results.BadRequest(new { error = ex.Message }); }
     }
 
     private static async Task<IResult> Run<T>(ClaimsPrincipal p, Func<Guid, Task<T>> action)
@@ -32,6 +49,7 @@ public static class StatementImportEndpoints
         try { return Results.Ok(await action(userId)); }
         catch (AuthException) { return Results.Unauthorized(); }
         catch (AiException ex) { return Results.Json(new { error = ex.Message, code = ex.Code }, statusCode: ex.Status); }
+        catch (NotFoundException ex) { return Results.NotFound(new { error = ex.Message }); }
         catch (DomainException ex) { return Results.BadRequest(new { error = ex.Message }); }
     }
 }

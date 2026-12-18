@@ -549,6 +549,42 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                     b.ToTable("goals", (string)null);
                 });
 
+            modelBuilder.Entity("Contabilidade.Domain.Imports.ImportJob", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Processed")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Total")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("import_jobs", (string)null);
+                });
+
             modelBuilder.Entity("Contabilidade.Domain.Investments.Investment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -930,6 +966,15 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("Contabilidade.Domain.Goals.Goal", b =>
+                {
+                    b.HasOne("Contabilidade.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Contabilidade.Domain.Imports.ImportJob", b =>
                 {
                     b.HasOne("Contabilidade.Domain.Users.User", null)
                         .WithMany()

@@ -1,4 +1,5 @@
 using Contabilidade.Domain.Accounts;
+using Contabilidade.Domain.Imports;
 using Contabilidade.Domain.Investments;
 using Contabilidade.Domain.Cards;
 using Contabilidade.Domain.Budgets;
@@ -23,6 +24,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Goal> Goals => Set<Goal>();
     public DbSet<Account> Accounts => Set<Account>();
     public DbSet<Investment> Investments => Set<Investment>();
+    public DbSet<ImportJob> ImportJobs => Set<ImportJob>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -163,6 +165,17 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(x => x.CurrentValue).HasPrecision(14, 2);
             e.Ignore(x => x.Profit);
             e.Ignore(x => x.ProfitPercent);
+            e.HasIndex(x => x.UserId);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<ImportJob>(e =>
+        {
+            e.ToTable("import_jobs");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Error).HasMaxLength(300);
             e.HasIndex(x => x.UserId);
             e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });

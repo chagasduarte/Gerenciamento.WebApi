@@ -4,6 +4,7 @@ using Contabilidade.Application.Common;
 using Contabilidade.Application.Transactions;
 using Contabilidade.Domain.Users;
 using Contabilidade.Domain.Categories;
+using Contabilidade.Domain.Imports;
 using Contabilidade.Domain.Common;
 using Contabilidade.Domain.Transactions;
 
@@ -78,32 +79,105 @@ public sealed class PreviewStatement(
     }
 }
 
-/// <summary>Grava os itens que o usuário confirmou. Extrato é dinheiro que já saiu/entrou, então nascem pagos.</summary>
-public sealed class ImportStatement(
-    ITransactionRepository transactions, ICategoryRepository categories, IUserRepository users, IClock clock)
+/// <summary>Mensagem da fila: a importação inteira, para ser gravada de uma vez (tudo ou nada).</summary>
+public sealed record ImportMessage(Guid JobId, Guid UserId, IReadOnlyList<StatementItemCommand> Items);
+
+/// <summary>Porta da fila de importações. A implementação real é o RabbitMQ (duradouro, com confirmação do broker).</summary>
+public interface IImportQueue
 {
-    public async Task<StatementImportResult> ExecuteAsync(Guid userId, IReadOnlyList<StatementItemCommand>? items, CancellationToken ct)
+    /// <summary>Só retorna quando a fila confirmou que guardou a mensagem; senão lança <see cref="QueueUnavailableException"/>.</summary>
+    Task PublishAsync(ImportMessage message, CancellationToken ct);
+}
+
+/// <summary>A fila não está acessível agora. Nada foi perdido: o usuário ainda tem o extrato na tela e pode tentar de novo.</summary>
+public sealed class QueueUnavailableException(string message, Exception? inner = null) : Exception(message, inner);
+
+public sealed record ImportJobDto(Guid Id, string Status, int Total, int Processed, string? Error);
+
+public static class ImportJobMapper
+{
+    public static ImportJobDto ToDto(ImportJob j) => new(j.Id, j.Status.ToString(), j.Total, j.Processed, j.Error);
+}
+
+/// <summary>
+/// Confirma a importação: valida tudo agora (para o usuário ver o erro na hora), registra o recibo e entrega a mensagem
+/// à fila. A gravação dos lançamentos acontece depois, no consumidor (<see cref="ProcessStatementImport"/>).
+/// </summary>
+public sealed class SubmitStatementImport(
+    ICategoryRepository categories, IUserRepository users, IImportJobRepository jobs, IImportQueue queue, IClock clock)
+{
+    public async Task<ImportJobDto> ExecuteAsync(Guid userId, IReadOnlyList<StatementItemCommand>? items, CancellationToken ct)
     {
         await UserGuard.EnsureRegisteredAsync(users, userId, ct);
         if (items is null || items.Count == 0) throw new DomainException("Nenhum lançamento para importar.");
         if (items.Count > BankStatementParser.MaxRows) throw new DomainException($"Máximo de {BankStatementParser.MaxRows} lançamentos por importação.");
 
         var visible = (await categories.ListVisibleAsync(userId, ct)).ToDictionary(c => c.Id);
-        var created = new List<Transaction>(items.Count);
-        foreach (var item in items)
+        foreach (var item in items) StatementTransactions.Build(userId, item, visible, clock.UtcNow); // só valida; descarta o resultado
+
+        var job = ImportJob.Create(userId, items.Count, clock.UtcNow);
+        await jobs.AddAsync(job, ct);
+        await jobs.SaveChangesAsync(ct);
+
+        try { await queue.PublishAsync(new ImportMessage(job.Id, userId, items), ct); }
+        catch (QueueUnavailableException ex)
         {
-            var type = TransactionContext.ParseType(item.Type);
-            if (item.CategoryId is { } id)
-            {
-                if (!visible.TryGetValue(id, out var cat)) throw new DomainException("Categoria inválida.");
-                var expected = type == TransactionType.Income ? CategoryType.Income : CategoryType.Expense;
-                if (cat.Type != expected) throw new DomainException($"A categoria \"{cat.Name}\" não serve para este tipo de lançamento.");
-            }
-            created.Add(Transaction.Create(userId, type, item.Description, item.Amount, item.Date, null,
-                TransactionStatus.Paid, null, null, null, clock.UtcNow, item.CategoryId));
+            job.Fail("A fila de importação estava indisponível.", clock.UtcNow);
+            await jobs.SaveChangesAsync(ct);
+            throw new QueueUnavailableException("O serviço de importação está indisponível no momento. Seu extrato continua aqui; tente novamente em instantes.", ex);
         }
+        return ImportJobMapper.ToDto(job);
+    }
+}
+
+public sealed class GetImportJob(IImportJobRepository jobs)
+{
+    public async Task<ImportJobDto> ExecuteAsync(Guid userId, Guid jobId, CancellationToken ct) =>
+        ImportJobMapper.ToDto(await jobs.GetAsync(jobId, userId, ct) ?? throw new NotFoundException("Importação não encontrada."));
+}
+
+/// <summary>Consumidor: grava os lançamentos da mensagem numa única transação e conclui o recibo. Repetível sem duplicar.</summary>
+public sealed class ProcessStatementImport(
+    ITransactionRepository transactions, ICategoryRepository categories, IImportJobRepository jobs, IClock clock)
+{
+    public async Task ExecuteAsync(ImportMessage message, CancellationToken ct)
+    {
+        var job = await jobs.GetForProcessingAsync(message.JobId, ct);
+        if (job is null || job.UserId != message.UserId || job.IsFinished) return; // desconhecida ou já tratada (reentrega)
+
+        job.Start(clock.UtcNow);
+        var visible = (await categories.ListVisibleAsync(message.UserId, ct)).ToDictionary(c => c.Id);
+        var created = message.Items.Select(i => StatementTransactions.Build(message.UserId, i, visible, clock.UtcNow)).ToList();
+
+        // Lançamentos e recibo no mesmo SaveChanges: ou tudo entra, ou nada.
         await transactions.AddRangeAsync(created, ct);
-        await transactions.SaveChangesAsync(ct);
-        return new(created.Count);
+        job.Complete(created.Count, clock.UtcNow);
+        await jobs.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Falha definitiva (a mensagem foi para a fila de mortos): o usuário vê o erro no recibo.</summary>
+    public async Task FailAsync(Guid jobId, string error, CancellationToken ct)
+    {
+        var job = await jobs.GetForProcessingAsync(jobId, ct);
+        if (job is null || job.IsFinished) return;
+        job.Fail(error, clock.UtcNow);
+        await jobs.SaveChangesAsync(ct);
+    }
+}
+
+internal static class StatementTransactions
+{
+    /// <summary>Extrato é dinheiro que já saiu/entrou, então nasce pago.</summary>
+    public static Transaction Build(Guid userId, StatementItemCommand item, IReadOnlyDictionary<Guid, Category> visible, DateTime now)
+    {
+        var type = TransactionContext.ParseType(item.Type);
+        if (item.CategoryId is { } id)
+        {
+            if (!visible.TryGetValue(id, out var cat)) throw new DomainException("Categoria inválida.");
+            var expected = type == TransactionType.Income ? CategoryType.Income : CategoryType.Expense;
+            if (cat.Type != expected) throw new DomainException($"A categoria \"{cat.Name}\" não serve para este tipo de lançamento.");
+        }
+        return Transaction.Create(userId, type, item.Description, item.Amount, item.Date, null,
+            TransactionStatus.Paid, null, null, null, now, item.CategoryId);
     }
 }

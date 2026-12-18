@@ -95,25 +95,124 @@ public class StatementImportTests
         Assert.Equal(health, preview.Items[0].CategoryId);
     }
 
+    /// <summary>Fila de mentira: guarda as mensagens (como o RabbitMQ faria) para o teste entregar ao consumidor quando quiser.</summary>
+    private sealed class FakeQueue : IImportQueue
+    {
+        public List<ImportMessage> Messages { get; } = [];
+        public bool Down { get; set; }
+        public Task PublishAsync(ImportMessage message, CancellationToken ct)
+        {
+            if (Down) throw new QueueUnavailableException("fora do ar");
+            Messages.Add(message);
+            return Task.CompletedTask;
+        }
+    }
+
+    private static SubmitStatementImport Submit(TestDb t, FakeQueue q) => new(t.Categories, t.Users, t.ImportJobs, q, t.Clock);
+    private static ProcessStatementImport Process(TestDb t) => new(t.Transactions, t.Categories, t.ImportJobs, t.Clock);
+
     [Fact]
-    public async Task Importa_como_pago_valida_categoria_e_isola_usuarios()
+    public async Task Confirmar_enfileira_e_so_o_consumidor_grava_como_pago()
+    {
+        using var t = new TestDb();
+        var a = (await t.AddRegisteredUserAsync("a@example.com", "11144477735")).Id;
+        var food = (await t.Categories.ListVisibleAsync(a, default)).First(c => c.Name == "Alimentação").Id;
+        var queue = new FakeQueue();
+
+        var job = await Submit(t, queue).ExecuteAsync(a, [new("expense", "Mercado", 100m, new(2026, 12, 3), food), new("income", "Salário", 5000m, new(2026, 12, 5), null)], default);
+
+        Assert.Equal("Queued", job.Status);
+        Assert.Equal(2, job.Total);
+        Assert.Single(queue.Messages);
+        Assert.Empty(await t.Transactions.ListRangeAsync(a, new(2026, 12, 1), new(2026, 12, 31), default)); // ainda nada gravado
+
+        await Process(t).ExecuteAsync(queue.Messages[0], default);
+
+        var saved = await t.Transactions.ListRangeAsync(a, new(2026, 12, 1), new(2026, 12, 31), default);
+        Assert.Equal(2, saved.Count);
+        Assert.All(saved, x => Assert.Equal(TransactionStatus.Paid, x.Status));
+        var done = await new GetImportJob(t.ImportJobs).ExecuteAsync(a, job.Id, default);
+        Assert.Equal("Completed", done.Status);
+        Assert.Equal(2, done.Processed);
+    }
+
+    [Fact]
+    public async Task Mensagem_entregue_duas_vezes_nao_duplica_lancamentos()
+    {
+        using var t = new TestDb();
+        var a = (await t.AddRegisteredUserAsync()).Id;
+        var queue = new FakeQueue();
+        await Submit(t, queue).ExecuteAsync(a, [new("expense", "Mercado", 100m, new(2026, 12, 3), null)], default);
+
+        await Process(t).ExecuteAsync(queue.Messages[0], default);
+        await Process(t).ExecuteAsync(queue.Messages[0], default); // reentrega do broker
+
+        Assert.Single(await t.Transactions.ListRangeAsync(a, new(2026, 12, 1), new(2026, 12, 31), default));
+    }
+
+    [Fact]
+    public async Task Dados_invalidos_sao_recusados_antes_de_enfileirar()
+    {
+        using var t = new TestDb();
+        var a = (await t.AddRegisteredUserAsync()).Id;
+        var food = (await t.Categories.ListVisibleAsync(a, default)).First(c => c.Name == "Alimentação").Id;
+        var queue = new FakeQueue();
+
+        // categoria de despesa em uma entrada, lista vazia e categoria inexistente
+        await Assert.ThrowsAsync<DomainException>(() => Submit(t, queue).ExecuteAsync(a, [new("income", "X", 10m, new(2026, 12, 6), food)], default));
+        await Assert.ThrowsAsync<DomainException>(() => Submit(t, queue).ExecuteAsync(a, [], default));
+        await Assert.ThrowsAsync<DomainException>(() => Submit(t, queue).ExecuteAsync(a, [new("expense", "X", 10m, new(2026, 12, 6), Guid.NewGuid())], default));
+        Assert.Empty(queue.Messages);
+    }
+
+    [Fact]
+    public async Task Fila_fora_do_ar_marca_o_recibo_como_falho_e_nao_grava_nada()
+    {
+        using var t = new TestDb();
+        var a = (await t.AddRegisteredUserAsync()).Id;
+        var queue = new FakeQueue { Down = true };
+
+        var ex = await Assert.ThrowsAsync<QueueUnavailableException>(() => Submit(t, queue).ExecuteAsync(a, [new("expense", "Mercado", 100m, new(2026, 12, 3), null)], default));
+
+        Assert.Contains("tente novamente", ex.Message);
+        Assert.Empty(await t.Transactions.ListRangeAsync(a, new(2026, 12, 1), new(2026, 12, 31), default));
+    }
+
+    [Fact]
+    public async Task Falha_definitiva_aparece_no_recibo_e_a_mensagem_nao_grava_mais()
+    {
+        using var t = new TestDb();
+        var a = (await t.AddRegisteredUserAsync()).Id;
+        var queue = new FakeQueue();
+        var job = await Submit(t, queue).ExecuteAsync(a, [new("expense", "Mercado", 100m, new(2026, 12, 3), null)], default);
+
+        await Process(t).FailAsync(job.Id, "falhou várias vezes", default);
+        await Process(t).ExecuteAsync(queue.Messages[0], default);
+
+        var after = await new GetImportJob(t.ImportJobs).ExecuteAsync(a, job.Id, default);
+        Assert.Equal("Failed", after.Status);
+        Assert.Equal("falhou várias vezes", after.Error);
+        Assert.Empty(await t.Transactions.ListRangeAsync(a, new(2026, 12, 1), new(2026, 12, 31), default));
+    }
+
+    [Fact]
+    public async Task Gravacao_e_tudo_ou_nada_e_o_recibo_e_isolado_por_usuario()
     {
         using var t = new TestDb();
         var a = (await t.AddRegisteredUserAsync("a@example.com", "11144477735")).Id;
         var b = (await t.AddRegisteredUserAsync("b@example.com", "52998224725")).Id;
-        var cats = await t.Categories.ListVisibleAsync(a, default);
-        var food = cats.First(c => c.Name == "Alimentação").Id;
-        var import = new ImportStatement(t.Transactions, t.Categories, t.Users, t.Clock);
+        var queue = new FakeQueue();
+        var job = await Submit(t, queue).ExecuteAsync(a, [new("expense", "Mercado", 100m, new(2026, 12, 3), null)], default);
 
-        var r = await import.ExecuteAsync(a, [new("expense", "Mercado", 100m, new(2026, 12, 3), food), new("income", "Salário", 5000m, new(2026, 12, 5), null)], default);
+        // mensagem adulterada: segundo item com categoria inexistente => nenhum item entra
+        var bad = queue.Messages[0] with { Items = [queue.Messages[0].Items[0], new("expense", "Outro", 5m, new(2026, 12, 4), Guid.NewGuid())] };
+        await Assert.ThrowsAsync<DomainException>(() => Process(t).ExecuteAsync(bad, default));
+        Assert.Empty(await t.Transactions.ListRangeAsync(a, new(2026, 12, 1), new(2026, 12, 31), default));
 
-        Assert.Equal(2, r.Created);
-        var saved = await t.Transactions.ListRangeAsync(a, new(2026, 12, 1), new(2026, 12, 31), default);
-        Assert.All(saved, x => Assert.Equal(TransactionStatus.Paid, x.Status));
+        // mensagem em nome de outro usuário é ignorada; o outro usuário não enxerga o recibo
+        await Process(t).ExecuteAsync(queue.Messages[0] with { UserId = b }, default);
         Assert.Empty(await t.Transactions.ListRangeAsync(b, new(2026, 12, 1), new(2026, 12, 31), default));
-        // categoria de despesa em uma entrada é recusada, e nada é gravado
-        await Assert.ThrowsAsync<DomainException>(() => import.ExecuteAsync(a, [new("income", "X", 10m, new(2026, 12, 6), food)], default));
-        await Assert.ThrowsAsync<DomainException>(() => import.ExecuteAsync(a, [], default));
+        await Assert.ThrowsAsync<NotFoundException>(() => new GetImportJob(t.ImportJobs).ExecuteAsync(b, job.Id, default));
     }
 
     private sealed class NoPdf : IPdfTextExtractor { public string Extract(byte[] pdf) => throw new InvalidOperationException(); }
