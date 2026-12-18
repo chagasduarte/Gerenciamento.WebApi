@@ -28,7 +28,9 @@ public sealed class GetSavingsTips(
     IInvestmentRepository investments, IUserRepository users, IClock clock)
 {
     private static readonly CultureInfo Br = new("pt-BR");
-    private static readonly string[] FeeWords = ["juros", "tarifa", "iof", "multa", "mora", "anuidade", "encargo", "cheque especial"];
+    // Palavra inteira (\b): "mora" não pode casar com "AMORA COSMETICOS", nem "iof" com outra palavra.
+    private static readonly System.Text.RegularExpressions.Regex FeePattern = new(
+        @"\b(juros|tarifas?|iof|multas?|mora|anuidade|encargos?|cheque especial)\b", System.Text.RegularExpressions.RegexOptions.Compiled);
     private static readonly string[] SubscriptionWords = ["netflix", "spotify", "disney", "prime video", "amazon prime", "hbo", "max ", "youtube", "deezer",
         "apple", "google one", "icloud", "globoplay", "paramount", "gympass", "totalpass", "assinatura", "clube", "smartfit", "academia"];
     private static readonly string[] Order = ["alert", "attention", "info", "good"];
@@ -112,7 +114,7 @@ public sealed class GetSavingsTips(
         }
 
         // ---- 3) Juros, tarifas e multas nos 6 meses
-        var fees = expenses.Where(t => FeeWords.Any(CategoryMapper.SortKey(t.Description).Contains)).ToList();
+        var fees = expenses.Where(t => FeePattern.IsMatch(CategoryMapper.SortKey(t.Description))).ToList();
         if (fees.Sum(t => t.Amount) >= 50m)
         {
             var total = fees.Sum(t => t.Amount);

@@ -133,4 +133,19 @@ public class SavingsTipsTests
 
         Assert.DoesNotContain(r.Tips, x => x.Id.StartsWith("sobe:"));
     }
+
+    [Fact]
+    public async Task Palavra_dentro_de_outra_nao_conta_como_tarifa()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        await Add(t, u, "expense", "COMPRA DÉBITO AMORA COSMETICOS LTDA", 400m, new(2026, 11, 10), Food); // "amora" ≠ "mora"
+        await Add(t, u, "expense", "Pagamento de tarifa pacote", 60m, new(2026, 11, 11));
+
+        var r = await Tips(t).ExecuteAsync(u, default);
+
+        var fees = Assert.Single(r.Tips, x => x.Id == "juros-tarifas");
+        Assert.Equal(10m, fees.MonthlySaving); // só os 60 da tarifa: 60 / 6
+        Assert.DoesNotContain(fees.Facts, f => f.Label.Contains("AMORA"));
+    }
 }
