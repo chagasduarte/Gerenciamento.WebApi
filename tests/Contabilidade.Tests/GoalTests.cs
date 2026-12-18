@@ -9,7 +9,11 @@ public class GoalTests
 {
     // Hoje nos testes: 2026-12-15 (FixedClock).
     private static CreateGoal Create(TestDb t) => new(t.Goals, t.Users, t.Clock);
-    private static ListGoals List(TestDb t) => new(t.Goals, t.Users, t.Clock);
+    private static GoalCollection Coll(TestDb t) => new(t.Transactions, t.Clock);
+    private static ListGoals List(TestDb t) => new(t.Goals, t.Transactions, t.Users, t.Clock);
+    private static UpdateGoal Upd(TestDb t) => new(t.Goals, t.Users, t.Clock, Coll(t), t.Transactions);
+    private static ContributeToGoal Contrib(TestDb t) => new(t.Goals, t.Users, t.Clock, Coll(t), t.Transactions);
+    private static DeleteGoal Del(TestDb t) => new(t.Goals, t.Users, Coll(t));
 
     private static SaveGoalCommand Save(decimal target = 12_000m, decimal? plan = 1_000m, decimal? saved = 2_000m, string deadline = "2027-12-15") =>
         new("Viagem", "Viagem", target, plan, saved, DateOnly.Parse(deadline));
@@ -73,7 +77,7 @@ public class GoalTests
         using var t = new TestDb();
         var u = await t.AddRegisteredUserAsync();
         var g = await Create(t).ExecuteAsync(u.Id, Save(), default);
-        var contribute = new ContributeToGoal(t.Goals, t.Users, t.Clock);
+        var contribute = Contrib(t);
 
         var after = await contribute.ExecuteAsync(u.Id, g.Id, 500.50m, default);
         Assert.Equal(2_500.50m, after.SavedAmount);
@@ -92,13 +96,13 @@ public class GoalTests
         var u = await t.AddRegisteredUserAsync();
         var g = await Create(t).ExecuteAsync(u.Id, Save(), default);
 
-        var edited = await new UpdateGoal(t.Goals, t.Users, t.Clock).ExecuteAsync(u.Id, g.Id,
+        var edited = await Upd(t).ExecuteAsync(u.Id, g.Id,
             new("Viagem Nordeste", "Viagem", 15_000m, null, null, new DateOnly(2028, 1, 15)), default);
         Assert.Equal("Viagem Nordeste", edited.Name);
         Assert.Equal(1_000m, edited.MonthlyPlan);
         Assert.Equal(2_000m, edited.SavedAmount);
 
-        await new DeleteGoal(t.Goals, t.Users).ExecuteAsync(u.Id, g.Id, default);
+        await Del(t).ExecuteAsync(u.Id, g.Id, default);
         Assert.Empty(await List(t).ExecuteAsync(u.Id, default));
     }
 
@@ -110,9 +114,9 @@ public class GoalTests
         var b = await t.AddRegisteredUserAsync("outra@example.com", "111.444.777-35");
         var g = await Create(t).ExecuteAsync(a.Id, Save(), default);
 
-        await Assert.ThrowsAsync<NotFoundException>(() => new ContributeToGoal(t.Goals, t.Users, t.Clock).ExecuteAsync(b.Id, g.Id, 10m, default));
-        await Assert.ThrowsAsync<NotFoundException>(() => new UpdateGoal(t.Goals, t.Users, t.Clock).ExecuteAsync(b.Id, g.Id, Save(), default));
-        await Assert.ThrowsAsync<NotFoundException>(() => new DeleteGoal(t.Goals, t.Users).ExecuteAsync(b.Id, g.Id, default));
+        await Assert.ThrowsAsync<NotFoundException>(() => Contrib(t).ExecuteAsync(b.Id, g.Id, 10m, default));
+        await Assert.ThrowsAsync<NotFoundException>(() => Upd(t).ExecuteAsync(b.Id, g.Id, Save(), default));
+        await Assert.ThrowsAsync<NotFoundException>(() => Del(t).ExecuteAsync(b.Id, g.Id, default));
         Assert.Empty(await List(t).ExecuteAsync(b.Id, default));
     }
 

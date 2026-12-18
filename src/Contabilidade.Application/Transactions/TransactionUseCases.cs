@@ -1,8 +1,10 @@
 using Contabilidade.Application.Abstractions;
 using Contabilidade.Application.Common;
+using Contabilidade.Application.Goals;
 using Contabilidade.Domain.Cards;
 using Contabilidade.Domain.Categories;
 using Contabilidade.Domain.Common;
+using Contabilidade.Domain.Goals;
 using Contabilidade.Domain.Transactions;
 using Contabilidade.Domain.Users;
 
@@ -13,7 +15,7 @@ public sealed record TransactionDto(
     Guid? CardId, string? CardName, Guid? InstallmentGroupId, int? InstallmentNumber, int? InstallmentTotal,
     Guid? CategoryId, Guid? SubcategoryId, string? Category, bool IsReadOnly,
     bool IsRecurring = false, Guid? RecurrenceId = null, DateOnly? RecurrenceEnd = null,
-    decimal? PlannedAmount = null);
+    decimal? PlannedAmount = null, Guid? GoalId = null);
 
 /// <summary>Totais do mês inteiro (não dependem dos filtros da tela). Saídas incluem o cartão.</summary>
 public sealed record TransactionTotalsDto(
@@ -96,7 +98,7 @@ public sealed class ListMonthTransactions(
                 t.Id, t.Type.ToString(), t.Description, t.Amount, t.Date, t.Status.ToString(),
                 t.CardId, t.CardId is { } id && cardNames.TryGetValue(id, out var n) ? n : null,
                 t.InstallmentGroupId, t.InstallmentNumber, t.InstallmentTotal,
-                t.CategoryId, t.SubcategoryId, LabelOf(t), t.IsReadOnly, t.IsRecurring, t.RecurrenceId, t.RecurrenceEnd, t.PlannedAmount))
+                t.CategoryId, t.SubcategoryId, LabelOf(t), t.IsReadOnly, t.IsRecurring, t.RecurrenceId, t.RecurrenceEnd, t.PlannedAmount, t.GoalId))
             .ToList();
 
         decimal Sum(Func<Transaction, bool> where) => list.Where(where).Sum(t => t.Amount);
@@ -220,7 +222,7 @@ public sealed class CreateTransaction(
             t.CategoryId, t.SubcategoryId,
             t.SubcategoryId is { } s && subs.TryGetValue(s, out var sn) ? sn
                 : t.CategoryId is { } c && cats.TryGetValue(c, out var cn) ? cn : null,
-            t.IsReadOnly, t.IsRecurring, t.RecurrenceId, t.RecurrenceEnd, t.PlannedAmount)).ToList();
+            t.IsReadOnly, t.IsRecurring, t.RecurrenceId, t.RecurrenceEnd, t.PlannedAmount, t.GoalId)).ToList();
     }
 }
 
@@ -234,6 +236,8 @@ public sealed class UpdateTransaction(
         var tx = await ctx.GetAsync(userId, id, ct);
         await ctx.ValidateCategoryAsync(userId, cmd.CategoryId, cmd.SubcategoryId, ct);
         var type = TransactionContext.ParseType(cmd.Type);
+        if (tx.GoalId is not null && (tx.Status == TransactionStatus.Paid || TransactionContext.ParseStatus(cmd.Status) != tx.Status))
+            throw new DomainException("Saídas de objetivo são pagas pelo botão Pagar e, depois de pagas, não podem ser alteradas.");
         tx.Update(type, cmd.Description, cmd.Amount, cmd.Date,
             TransactionContext.ParseStatus(cmd.Status), cmd.CategoryId, cmd.SubcategoryId);
 
@@ -251,14 +255,21 @@ public sealed class UpdateTransaction(
 
 public sealed class SettleTransaction(
     ITransactionRepository transactions, ICategoryRepository categories, ICardRepository cards, IUserRepository users,
-    RecurrenceWindow recurrence, IClock clock)
+    RecurrenceWindow recurrence, IClock clock, IGoalRepository goals, GoalCollection goalCollection)
 {
     /// <param name="actualAmount">Valor realmente pago/recebido; omitido, vale o programado.</param>
     public async Task ExecuteAsync(Guid userId, Guid id, decimal? actualAmount, CancellationToken ct)
     {
         await UserGuard.EnsureRegisteredAsync(users, userId, ct);
         var tx = await new TransactionContext(transactions, categories, cards).GetAsync(userId, id, ct);
+        var wasPending = tx.Status == TransactionStatus.Pending;
         tx.MarkPaid(actualAmount);
+        // Saída de arrecadação: o valor realmente pago entra no guardado do objetivo (na mesma gravação).
+        if (wasPending && tx.GoalId is { } goalId && await goals.GetAsync(goalId, userId, ct) is { } goal)
+        {
+            goal.Contribute(tx.Amount);
+            await goalCollection.StopIfReachedAsync(userId, goal, ct);
+        }
         await transactions.SaveChangesAsync(ct);
         await recurrence.EnsureAsync(userId, DateOnly.FromDateTime(clock.UtcNow), ct);
     }
@@ -286,6 +297,8 @@ public sealed class DeleteTransaction(
         await UserGuard.EnsureRegisteredAsync(users, userId, ct);
         var tx = await new TransactionContext(transactions, categories, cards).GetAsync(userId, id, ct);
         tx.EnsureEditable();
+        if (tx.GoalId is not null && tx.Status == TransactionStatus.Paid)
+            throw new DomainException("Esta saída já foi guardada no objetivo e não pode ser excluída. Ajuste o valor guardado no próprio objetivo.");
         // Numa série, apagar de verdade faria a janela recriar o mês: a ocorrência é cancelada (some das listas).
         if (tx.IsRecurring) tx.CancelOccurrence();
         else transactions.Remove(tx);

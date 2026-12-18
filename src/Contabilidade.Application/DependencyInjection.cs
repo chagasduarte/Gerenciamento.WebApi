@@ -75,6 +75,9 @@ public static class DependencyInjection
         s.AddScoped<UpdateGoal>();
         s.AddScoped<ContributeToGoal>();
         s.AddScoped<DeleteGoal>();
+        s.AddScoped<GoalCollection>();
+        s.AddScoped<StartGoalCollection>();
+        s.AddScoped<PauseGoalCollection>();
         s.AddScoped<GetReportTransactions>();
         s.AddScoped<ImportLegacyData>();
         return s;

@@ -141,7 +141,7 @@ public class TransactionTests
         var cardTx = (await Create(t).ExecuteAsync(a.Id, Cmd(card: card), default)).Single();
 
         var update = new UpdateTransaction(t.Transactions, t.Categories, t.Cards, t.Users);
-        var settle = new SettleTransaction(t.Transactions, t.Categories, t.Cards, t.Users, new RecurrenceWindow(t.Transactions, t.Clock), t.Clock);
+        var settle = new SettleTransaction(t.Transactions, t.Categories, t.Cards, t.Users, new RecurrenceWindow(t.Transactions, t.Clock), t.Clock, t.Goals, new Contabilidade.Application.Goals.GoalCollection(t.Transactions, t.Clock));
         var delete = new DeleteTransaction(t.Transactions, t.Categories, t.Cards, t.Users);
 
         await update.ExecuteAsync(a.Id, tx.Id, new("income", "Reembolso", 80m, new DateOnly(2026, 12, 20), "paid", null, null), default);
@@ -162,7 +162,7 @@ public class TransactionTests
     }
 
     private static SettleTransaction Settle(TestDb t) =>
-        new(t.Transactions, t.Categories, t.Cards, t.Users, new RecurrenceWindow(t.Transactions, t.Clock), t.Clock);
+        new(t.Transactions, t.Categories, t.Cards, t.Users, new RecurrenceWindow(t.Transactions, t.Clock), t.Clock, t.Goals, new Contabilidade.Application.Goals.GoalCollection(t.Transactions, t.Clock));
 
     [Fact]
     public async Task Baixa_com_valor_real_guarda_o_programado_e_baixa_normal_nao()

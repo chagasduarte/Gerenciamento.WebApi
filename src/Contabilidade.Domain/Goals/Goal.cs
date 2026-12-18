@@ -15,6 +15,12 @@ public sealed class Goal : Entity<Guid>, IAggregateRoot
     public decimal MonthlyPlan { get; private set; }
     public decimal SavedAmount { get; private set; }
     public DateOnly Deadline { get; private set; }
+    /// <summary>Arrecadação ativa: há saídas pendentes mensais geradas para este objetivo.</summary>
+    public bool Collecting { get; private set; }
+    /// <summary>Valor de cada saída mensal da arrecadação.</summary>
+    public decimal CollectingAmount { get; private set; }
+    /// <summary>Dia do mês em que cada saída vence (1–31; em meses curtos vale o último dia).</summary>
+    public int CollectingDay { get; private set; }
     /// <summary>Id no sistema antigo; permite reimportar sem duplicar.</summary>
     public int? LegacyId { get; private set; }
     public DateTime CreatedAt { get; private set; }
@@ -55,6 +61,17 @@ public sealed class Goal : Entity<Guid>, IAggregateRoot
         if (SavedAmount + amount > MaxAmount) throw new DomainException("O valor acumulado ultrapassaria o limite permitido.");
         SavedAmount += amount;
     }
+
+    public void StartCollecting(decimal monthlyAmount, int day)
+    {
+        if (monthlyAmount <= 0 || monthlyAmount > MaxAmount) throw new DomainException("O valor mensal deve ser maior que zero.");
+        if (day is < 1 or > 31) throw new DomainException("O dia do mês deve estar entre 1 e 31.");
+        Collecting = true;
+        CollectingAmount = decimal.Round(monthlyAmount, 2);
+        CollectingDay = day;
+    }
+
+    public void StopCollecting() => Collecting = false;
 
     public decimal ProgressPercent => decimal.Round(SavedAmount / TargetAmount * 100m, 2);
     public decimal RemainingAmount => Math.Max(TargetAmount - SavedAmount, 0);

@@ -505,6 +505,16 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("Collecting")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("CollectingAmount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("CollectingDay")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
@@ -779,6 +789,9 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("GoalId")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("InstallmentGroupId")
                         .HasColumnType("TEXT");
 
@@ -828,6 +841,8 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                     b.HasIndex("CardId");
 
                     b.HasIndex("CategoryId");
+
+                    b.HasIndex("GoalId");
 
                     b.HasIndex("RecurrenceId");
 
@@ -1033,6 +1048,11 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                     b.HasOne("Contabilidade.Domain.Categories.Category", null)
                         .WithMany()
                         .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Contabilidade.Domain.Goals.Goal", null)
+                        .WithMany()
+                        .HasForeignKey("GoalId")
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Contabilidade.Domain.Categories.Subcategory", null)

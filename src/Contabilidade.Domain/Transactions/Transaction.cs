@@ -32,6 +32,8 @@ public sealed class Transaction : Entity<Guid>, IAggregateRoot
     public Guid? InstallmentGroupId { get; private set; }
     public int? InstallmentNumber { get; private set; }
     public int? InstallmentTotal { get; private set; }
+    /// <summary>Saída gerada pela arrecadação de um objetivo; ao ser paga, o valor entra no guardado do objetivo.</summary>
+    public Guid? GoalId { get; private set; }
     /// <summary>Id no sistema antigo; permite reimportar sem duplicar.</summary>
     public int? LegacyId { get; private set; }
     public DateTime CreatedAt { get; private set; }
@@ -203,6 +205,16 @@ public sealed class Transaction : Entity<Guid>, IAggregateRoot
             LegacyId = legacyId,
             CreatedAt = now
         };
+    }
+
+    /// <summary>Saída pendente de uma arrecadação de objetivo.</summary>
+    public static Transaction ForGoal(Guid userId, Guid goalId, string goalName, decimal amount, DateOnly date, Guid? categoryId, DateTime now)
+    {
+        var label = $"Objetivo: {goalName}";
+        var tx = Create(userId, TransactionType.Expense, label.Length > 200 ? label[..200] : label, amount, date, null,
+            TransactionStatus.Pending, null, null, null, now, categoryId, null);
+        tx.GoalId = goalId;
+        return tx;
     }
 
     /// <summary>Ocorrência pendente de uma série importada do sistema antigo (o id antigo vira o id novo).</summary>

@@ -31,6 +31,10 @@ public sealed class TransactionRepository(AppDbContext db) : ITransactionReposit
         return found.Where(t => t.EffectiveDate >= from && t.EffectiveDate <= to).ToList();
     }
 
+    public Task<List<Transaction>> ListPendingForGoalAsync(Guid userId, Guid? goalId, CancellationToken ct) =>
+        db.Transactions.Where(t => t.UserId == userId && t.GoalId != null && (goalId == null || t.GoalId == goalId)
+            && t.Status == TransactionStatus.Pending && !t.IsSkipped).ToListAsync(ct);
+
     public Task<List<Transaction>> ListCardInvoiceAsync(Guid userId, Guid cardId, DateOnly from, DateOnly to, CancellationToken ct) =>
         db.Transactions.Where(t => t.UserId == userId && t.CardId == cardId && t.PaymentDate >= from && t.PaymentDate <= to)
             .ToListAsync(ct);

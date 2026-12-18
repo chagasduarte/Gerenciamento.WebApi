@@ -18,6 +18,8 @@ public interface ITransactionRepository
     Task<List<Transaction>> ListRecurringAsync(Guid userId, CancellationToken ct);
     /// <summary>Um lançamento do usuário, rastreado para alteração.</summary>
     Task<Transaction?> GetAsync(Guid id, Guid userId, CancellationToken ct);
+    /// <summary>Saídas de arrecadação ainda pendentes de um objetivo (ou de todos, se <paramref name="goalId"/> for nulo), rastreadas.</summary>
+    Task<List<Transaction>> ListPendingForGoalAsync(Guid userId, Guid? goalId, CancellationToken ct);
     void Remove(Transaction transaction);
     /// <summary>Lançamentos já importados, por id antigo (rastreados, para poderem ser atualizados).</summary>
     Task<Dictionary<int, Transaction>> ImportedByLegacyIdAsync(Guid userId, CancellationToken ct);
