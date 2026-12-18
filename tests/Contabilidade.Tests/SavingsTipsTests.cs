@@ -99,4 +99,38 @@ public class SavingsTipsTests
         Assert.Equal("alert", ra.Tips.Single(x => x.Id == "reserva").Severity); // 500 cobre menos de 1 mês
         Assert.False(rb.HasEnoughData);
     }
+
+    [Fact]
+    public async Task Transferencia_entre_contas_fatura_aplicacao_e_emprestimo_recebido_nao_contam()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id; // nome cadastrado: "Chagas Duarte"
+        await Add(t, u, "income", "Salário", 5000m, new(2026, 11, 5));
+        await Add(t, u, "income", "Pix recebido - Francisco Das Chagas Duarte Rodrigues", 3600m, new(2026, 11, 6)); // própria conta
+        await Add(t, u, "income", "ENTRADA CREDITO CONSIGNADO", 7000m, new(2026, 11, 7));                          // empréstimo
+        await Add(t, u, "income", "RESGATE CDB DI", 2800m, new(2026, 11, 8));                                      // investimento
+        await Add(t, u, "expense", "PIX ENVIADO FRANCISCO DAS CHAGAS DUARTE RODRIGUES", 3600m, new(2026, 11, 6), Food);
+        await Add(t, u, "expense", "Pagamento Fatura - FRANCISCO", 2181m, new(2026, 11, 9), Food);
+        await Add(t, u, "expense", "APLICAÇÃO APLICACAO GLOBDINFIC", 1541m, new(2026, 11, 10), Food);
+        await Add(t, u, "expense", "Mercado do mês", 900m, new(2026, 11, 11), Food);
+
+        var r = await Tips(t).ExecuteAsync(u, default);
+
+        Assert.Equal(5000m, r.Income);
+        Assert.Equal(900m, r.Expenses);
+    }
+
+    [Fact]
+    public async Task Aumento_causado_por_um_unico_lancamento_grande_nao_vira_dica()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        foreach (var m in new[] { 8, 9, 10 }) await Add(t, u, "expense", "Mercado", 100m, new(2026, m, 10), Food);
+        await Add(t, u, "expense", "Mercado", 100m, new(2026, 11, 10), Food);
+        await Add(t, u, "expense", "Compra grande única", 2000m, new(2026, 11, 12), Food); // pontual
+
+        var r = await Tips(t).ExecuteAsync(u, default);
+
+        Assert.DoesNotContain(r.Tips, x => x.Id.StartsWith("sobe:"));
+    }
 }

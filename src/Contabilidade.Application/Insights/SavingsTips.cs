@@ -40,7 +40,19 @@ public sealed class GetSavingsTips(
         var refStart = new DateOnly(today.Year, today.Month, 1).AddMonths(-1); // último mês fechado
         var window = refStart.AddMonths(-5);                                    // 6 meses fechados
         var cats = (await categories.ListVisibleAsync(userId, ct)).ToDictionary(c => c.Id);
-        var valid = (await transactions.ListRangeAsync(userId, window, today, ct)).Where(t => !t.IsSkipped && t.EffectiveDate <= today).ToList();
+        var user = await users.GetByIdAsync(userId, ct);
+        var classifier = new StatementClassifier(user?.Name);
+        // Dinheiro que só mudou de lugar (transferência entre as suas contas, fatura de cartão, aplicação/resgate) e
+        // empréstimo recebido não são renda nem gasto: contá-los distorceria a renda, a poupança e as comparações.
+        bool IsMovement(Transaction t)
+        {
+            var kind = classifier.Classify(t.Description);
+            if (kind is StatementKind.OwnTransfer or StatementKind.CardInvoice or StatementKind.Investment) return true;
+            var key = CategoryMapper.SortKey(t.Description);
+            return t.Type == TransactionType.Income && (key.Contains("consignado") || key.Contains("emprestimo"));
+        }
+        var valid = (await transactions.ListRangeAsync(userId, window, today, ct))
+            .Where(t => !t.IsSkipped && t.EffectiveDate <= today && !IsMovement(t)).ToList();
 
         bool InRef(Transaction t) => t.EffectiveDate.Year == refStart.Year && t.EffectiveDate.Month == refStart.Month;
         string NameOf(Transaction t) => t.CategoryId is { } id && cats.TryGetValue(id, out var c) ? c.Name : "Sem categoria";
@@ -67,9 +79,14 @@ public sealed class GetSavingsTips(
             var rises = refExpenses.GroupBy(NameOf).Select(g =>
             {
                 var current = g.Sum(t => t.Amount);
+                var biggest = g.Max(t => t.Amount);
+                var baselineBiggest = expenses.Where(t => NameOf(t) == g.Key && baseMonths.Any(m => m.Year == t.EffectiveDate.Year && m.Month == t.EffectiveDate.Month))
+                    .Select(t => t.Amount).DefaultIfEmpty(0m).Max();
                 var baseline = expenses.Where(t => NameOf(t) == g.Key && baseMonths.Any(m => m.Year == t.EffectiveDate.Year && m.Month == t.EffectiveDate.Month)).Sum(t => t.Amount) / monthsWithData;
-                return (Name: g.Key, Current: current, Baseline: baseline);
-            }).Where(x => x.Baseline > 0 && x.Current >= x.Baseline * 1.25m && x.Current - x.Baseline >= 100m)
+                return (Name: g.Key, Current: current, Baseline: baseline, Biggest: biggest, BaselineBiggest: baselineBiggest);
+            }).Where(x => x.Baseline > 0 && x.Current >= x.Baseline * 1.25m && x.Current - x.Baseline >= 100m
+                          // aumento causado por um único lançamento muito maior que o habitual é gasto pontual, não hábito: não vira dica
+                          && !(x.Biggest >= 500m && x.Biggest >= (x.Current - x.Baseline) * 0.6m && x.Biggest >= x.BaselineBiggest * 3m))
               .OrderByDescending(x => x.Current - x.Baseline).Take(3);
             foreach (var r in rises)
             {
