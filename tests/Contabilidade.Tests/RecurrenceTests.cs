@@ -54,7 +54,8 @@ public class RecurrenceTests
         var jan = await List(t).ExecuteAsync(u, 2027, 1, default);
         Assert.Single(jan.Items, i => i.Description == "Aluguel");
         Assert.Single((await List(t).ExecuteAsync(u, 2027, 3, default)).Items);
-        Assert.Empty((await List(t).ExecuteAsync(u, 2027, 5, default)).Items); // fora da janela de 3 meses
+        Assert.Single((await List(t).ExecuteAsync(u, 2027, 5, default)).Items); // gerado ao abrir o mês
+        Assert.Empty((await List(t).ExecuteAsync(u, 2031, 1, default)).Items);  // além do teto de 36 meses
         Assert.Single((await List(t).ExecuteAsync(u, 2027, 1, default)).Items, i => i.Description == "Aluguel"); // sem duplicar
     }
 
@@ -175,5 +176,39 @@ public class RecurrenceTests
         // A janela segue a partir da série importada: fevereiro do aluguel nasce, mas só até a data limite.
         Assert.Single((await List(t).ExecuteAsync(u.Id, 2027, 2, default)).Items, i => i.Description == "Aluguel");
         Assert.Single((await List(t).ExecuteAsync(u.Id, 2027, 3, default)).Items, i => i.Description == "Salário");
+    }
+
+    [Fact]
+    public async Task Serie_sem_fim_gera_o_mes_futuro_aberto_sem_duplicar_e_respeita_pulos()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        await Monthly(t, u, "Aluguel", 1500m, "2026-12-05");
+
+        foreach (var (y, m) in new[] { (2027, 6), (2027, 12) })
+        {
+            var month = await List(t).ExecuteAsync(u, y, m, default);
+            var item = Assert.Single(month.Items, i => i.Description == "Aluguel");
+            Assert.Equal("Pending", item.Status);
+        }
+        Assert.Single((await List(t).ExecuteAsync(u, 2027, 6, default)).Items); // idempotente
+        Assert.Single((await List(t).ExecuteAsync(u, 2027, 9, default)).Items); // meses do meio também foram preenchidos
+
+        var sep = (await List(t).ExecuteAsync(u, 2027, 9, default)).Items.Single();
+        await new SkipTransaction(t.Transactions, t.Categories, t.Cards, t.Users).ExecuteAsync(u, sep.Id, default);
+        Assert.Empty((await List(t).ExecuteAsync(u, 2027, 9, default)).Items);
+    }
+
+    [Fact]
+    public async Task Repetir_ate_cria_todas_as_ocorrencias_ate_a_data()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+
+        var created = await Monthly(t, u, "Seguro", 90m, "2026-12-31", end: new DateOnly(2027, 12, 31));
+
+        Assert.Equal(13, created.Count); // dez/26 a dez/27
+        Assert.Equal(new DateOnly(2027, 12, 31), created.Max(c => c.Date));
+        Assert.Contains(created, c => c.Date == new DateOnly(2027, 2, 28)); // dia 31 ajustado
     }
 }

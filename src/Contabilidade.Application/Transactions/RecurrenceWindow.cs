@@ -4,15 +4,21 @@ using Contabilidade.Domain.Transactions;
 namespace Contabilidade.Application.Transactions;
 
 /// <summary>
-/// Mantém, para cada série mensal, uma janela de ocorrências pendentes à frente (hoje + 3 meses),
-/// como o sistema original. Meses que já têm ocorrência (mesmo pulada) não são recriados.
+/// Mantém, para cada série mensal, uma janela de ocorrências pendentes à frente (hoje + 3 meses). Quando o usuário
+/// abre um mês mais distante, as ocorrências são geradas até ele (no máximo <see cref="MaxMonthsAhead"/> meses à frente
+/// de hoje). Meses que já têm ocorrência (mesmo pulada) não são recriados.
 /// </summary>
 public sealed class RecurrenceWindow(ITransactionRepository transactions, IClock clock)
 {
     public const int MonthsAhead = 3;
+    /// <summary>Teto de meses à frente de hoje: navegar para um mês distante não gera séries sem fim.</summary>
+    public const int MaxMonthsAhead = 36;
 
-    public async Task EnsureAsync(Guid userId, DateOnly today, CancellationToken ct)
+    /// <param name="through">Mês que o usuário está vendo: a série é completada até ele, respeitando o teto.</param>
+    public async Task EnsureAsync(Guid userId, DateOnly today, CancellationToken ct, DateOnly? through = null)
     {
+        var horizon = Math.Min(Math.Max(MonthIndex(today) + MonthsAhead, through is { } th ? MonthIndex(th) : 0),
+            MonthIndex(today) + MaxMonthsAhead);
         var all = await transactions.ListRecurringAsync(userId, ct);
         if (all.Count == 0) return;
 
@@ -26,9 +32,8 @@ public sealed class RecurrenceWindow(ITransactionRepository transactions, IClock
             var present = ordered.Select(t => MonthIndex(t.Date)).ToHashSet();
             var start = MonthIndex(master.Date);
 
-            for (var i = 0; i <= MonthsAhead; i++)
+            for (var target = MonthIndex(today); target <= horizon; target++)
             {
-                var target = MonthIndex(today) + i;
                 if (target < start || present.Contains(target)) continue;
 
                 var date = CreateTransaction.AddMonthsClamped(master.Date, target - start);

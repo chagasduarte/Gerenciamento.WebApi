@@ -79,7 +79,7 @@ public sealed class ListMonthTransactions(
         if (year is < 2000 or > 2100) throw new DomainException("Ano inválido.");
         if (month is < 1 or > 12) throw new DomainException("Mês inválido.");
         await UserGuard.EnsureRegisteredAsync(users, userId, ct);
-        await recurrence.EnsureAsync(userId, DateOnly.FromDateTime(clock.UtcNow), ct);
+        await recurrence.EnsureAsync(userId, DateOnly.FromDateTime(clock.UtcNow), ct, new DateOnly(year, month, 1));
 
         var list = await transactions.ListMonthAsync(userId, year, month, ct);
         var categoryNames = (await categories.ListVisibleAsync(userId, ct)).ToDictionary(c => c.Id, c => c.Name);
@@ -119,6 +119,8 @@ public sealed class CreateTransaction(
     IUserRepository users, IClock clock)
 {
     private const int InitialOccurrences = 3;
+    /// <summary>Com "Repetir até", cria todas as ocorrências até a data (limite de meses a partir do primeiro).</summary>
+    private const int MaxSeriesMonths = 60;
 
     private const int MaxInstallments = 420;
 
@@ -180,7 +182,8 @@ public sealed class CreateTransaction(
         master.StartSeries(cmd.RecurrenceEnd);
 
         var created = new List<Transaction> { master };
-        for (var i = 1; i <= InitialOccurrences; i++)
+        var occurrences = cmd.RecurrenceEnd is null ? InitialOccurrences : MaxSeriesMonths;
+        for (var i = 1; i <= occurrences; i++)
         {
             var date = AddMonthsClamped(cmd.Date, i);
             if (cmd.RecurrenceEnd is { } end && date > end) break;
