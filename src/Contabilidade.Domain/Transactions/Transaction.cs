@@ -15,6 +15,8 @@ public sealed class Transaction : Entity<Guid>, IAggregateRoot
     public TransactionType Type { get; private set; }
     public string Description { get; private set; } = default!;
     public decimal Amount { get; private set; }
+    /// <summary>Valor reservado antes da baixa, guardado só quando o valor pago foi diferente (a conta veio maior ou menor).</summary>
+    public decimal? PlannedAmount { get; private set; }
     public DateOnly Date { get; private set; }
     public DateOnly PaymentDate { get; private set; }
     public TransactionStatus Status { get; private set; }
@@ -113,10 +115,20 @@ public sealed class Transaction : Entity<Guid>, IAggregateRoot
         SubcategoryId = subcategoryId;
     }
 
-    /// <summary>Baixa: marca como pago ou recebido.</summary>
-    public void MarkPaid()
+    /// <summary>Baixa: marca como pago ou recebido. Se o valor real for outro, o programado fica guardado.</summary>
+    public void MarkPaid(decimal? actualAmount = null)
     {
         EnsureEditable();
+        if (actualAmount is { } paid && Status == TransactionStatus.Pending)
+        {
+            if (paid <= 0 || paid > 1_000_000_000m) throw new DomainException("O valor pago deve ser maior que zero.");
+            paid = decimal.Round(paid, 2);
+            if (paid != Amount)
+            {
+                PlannedAmount = Amount;
+                Amount = paid;
+            }
+        }
         Status = TransactionStatus.Paid;
     }
 

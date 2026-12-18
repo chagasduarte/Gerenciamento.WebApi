@@ -148,16 +148,54 @@ public class TransactionTests
         var edited = (await List(t).ExecuteAsync(a.Id, 2026, 12, default)).Items.Single(i => i.Id == tx.Id);
         Assert.Equal(("Income", "Reembolso", 80m, "Paid"), (edited.Type, edited.Description, edited.Amount, edited.Status));
 
-        await Assert.ThrowsAsync<NotFoundException>(() => settle.ExecuteAsync(b.Id, tx.Id, default));
+        await Assert.ThrowsAsync<NotFoundException>(() => settle.ExecuteAsync(b.Id, tx.Id, null, default));
         await Assert.ThrowsAsync<NotFoundException>(() => delete.ExecuteAsync(b.Id, tx.Id, default));
-        await Assert.ThrowsAsync<DomainException>(() => settle.ExecuteAsync(a.Id, cardTx.Id, default));
+        await Assert.ThrowsAsync<DomainException>(() => settle.ExecuteAsync(a.Id, cardTx.Id, null, default));
         await Assert.ThrowsAsync<DomainException>(() => delete.ExecuteAsync(a.Id, cardTx.Id, default));
 
         var pending = (await Create(t).ExecuteAsync(a.Id, Cmd(desc: "Água"), default)).Single();
-        await settle.ExecuteAsync(a.Id, pending.Id, default);
+        await settle.ExecuteAsync(a.Id, pending.Id, null, default);
         Assert.Equal("Paid", (await List(t).ExecuteAsync(a.Id, 2026, 12, default)).Items.Single(i => i.Id == pending.Id).Status);
 
         await delete.ExecuteAsync(a.Id, tx.Id, default);
         Assert.DoesNotContain(tx.Id, (await List(t).ExecuteAsync(a.Id, 2026, 12, default)).Items.Select(i => i.Id));
+    }
+
+    private static SettleTransaction Settle(TestDb t) =>
+        new(t.Transactions, t.Categories, t.Cards, t.Users, new RecurrenceWindow(t.Transactions, t.Clock), t.Clock);
+
+    [Fact]
+    public async Task Baixa_com_valor_real_guarda_o_programado_e_baixa_normal_nao()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        var luz = (await Create(t).ExecuteAsync(u, Cmd(desc: "Conta de luz", amount: 300m, status: "pending"), default)).Single();
+        var agua = (await Create(t).ExecuteAsync(u, Cmd(desc: "Água", amount: 100m, status: "pending"), default)).Single();
+        var gas = (await Create(t).ExecuteAsync(u, Cmd(desc: "Gás", amount: 80m, status: "pending"), default)).Single();
+
+        await Settle(t).ExecuteAsync(u, luz.Id, 288m, default);
+        await Settle(t).ExecuteAsync(u, agua.Id, null, default);
+        await Settle(t).ExecuteAsync(u, gas.Id, 80m, default); // igual ao programado: nada a registrar
+
+        var items = (await List(t).ExecuteAsync(u, 2026, 12, default)).Items;
+        var l = items.Single(i => i.Id == luz.Id);
+        Assert.Equal(("Paid", 288m, (decimal?)300m), (l.Status, l.Amount, l.PlannedAmount));
+        Assert.Null(items.Single(i => i.Id == agua.Id).PlannedAmount);
+        Assert.Null(items.Single(i => i.Id == gas.Id).PlannedAmount);
+    }
+
+    [Fact]
+    public async Task Baixa_rejeita_valor_invalido_e_nao_altera_lancamento_ja_pago()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        var tx = (await Create(t).ExecuteAsync(u, Cmd(desc: "Luz", amount: 300m, status: "pending"), default)).Single();
+
+        await Assert.ThrowsAsync<DomainException>(() => Settle(t).ExecuteAsync(u, tx.Id, 0m, default));
+        await Settle(t).ExecuteAsync(u, tx.Id, 288m, default);
+        await Settle(t).ExecuteAsync(u, tx.Id, 100m, default); // já pago: o valor informado não vale
+
+        var l = (await List(t).ExecuteAsync(u, 2026, 12, default)).Items.Single(i => i.Id == tx.Id);
+        Assert.Equal((288m, (decimal?)300m), (l.Amount, l.PlannedAmount));
     }
 }

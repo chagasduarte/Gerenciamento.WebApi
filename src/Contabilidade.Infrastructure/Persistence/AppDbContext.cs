@@ -101,6 +101,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(10);
             e.Property(x => x.Description).HasMaxLength(200).IsRequired();
             e.Property(x => x.Amount).HasPrecision(14, 2);
+            e.Property(x => x.PlannedAmount).HasPrecision(14, 2);
             e.Ignore(x => x.EffectiveDate);
             e.Ignore(x => x.SignedAmount);
             e.HasIndex(x => new { x.UserId, x.Date });

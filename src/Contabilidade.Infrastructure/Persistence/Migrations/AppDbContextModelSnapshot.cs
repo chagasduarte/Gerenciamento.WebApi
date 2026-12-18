@@ -797,6 +797,10 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                     b.Property<DateOnly>("PaymentDate")
                         .HasColumnType("TEXT");
 
+                    b.Property<decimal?>("PlannedAmount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("TEXT");
+
                     b.Property<DateOnly?>("RecurrenceEnd")
                         .HasColumnType("TEXT");
 

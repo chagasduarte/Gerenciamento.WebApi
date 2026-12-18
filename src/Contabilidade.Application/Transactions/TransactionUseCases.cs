@@ -12,7 +12,8 @@ public sealed record TransactionDto(
     Guid Id, string Type, string Description, decimal Amount, DateOnly Date, string Status,
     Guid? CardId, string? CardName, Guid? InstallmentGroupId, int? InstallmentNumber, int? InstallmentTotal,
     Guid? CategoryId, Guid? SubcategoryId, string? Category, bool IsReadOnly,
-    bool IsRecurring = false, Guid? RecurrenceId = null, DateOnly? RecurrenceEnd = null);
+    bool IsRecurring = false, Guid? RecurrenceId = null, DateOnly? RecurrenceEnd = null,
+    decimal? PlannedAmount = null);
 
 /// <summary>Totais do mês inteiro (não dependem dos filtros da tela). Saídas incluem o cartão.</summary>
 public sealed record TransactionTotalsDto(
@@ -95,7 +96,7 @@ public sealed class ListMonthTransactions(
                 t.Id, t.Type.ToString(), t.Description, t.Amount, t.Date, t.Status.ToString(),
                 t.CardId, t.CardId is { } id && cardNames.TryGetValue(id, out var n) ? n : null,
                 t.InstallmentGroupId, t.InstallmentNumber, t.InstallmentTotal,
-                t.CategoryId, t.SubcategoryId, LabelOf(t), t.IsReadOnly, t.IsRecurring, t.RecurrenceId, t.RecurrenceEnd))
+                t.CategoryId, t.SubcategoryId, LabelOf(t), t.IsReadOnly, t.IsRecurring, t.RecurrenceId, t.RecurrenceEnd, t.PlannedAmount))
             .ToList();
 
         decimal Sum(Func<Transaction, bool> where) => list.Where(where).Sum(t => t.Amount);
@@ -216,7 +217,7 @@ public sealed class CreateTransaction(
             t.CategoryId, t.SubcategoryId,
             t.SubcategoryId is { } s && subs.TryGetValue(s, out var sn) ? sn
                 : t.CategoryId is { } c && cats.TryGetValue(c, out var cn) ? cn : null,
-            t.IsReadOnly, t.IsRecurring, t.RecurrenceId, t.RecurrenceEnd)).ToList();
+            t.IsReadOnly, t.IsRecurring, t.RecurrenceId, t.RecurrenceEnd, t.PlannedAmount)).ToList();
     }
 }
 
@@ -249,11 +250,12 @@ public sealed class SettleTransaction(
     ITransactionRepository transactions, ICategoryRepository categories, ICardRepository cards, IUserRepository users,
     RecurrenceWindow recurrence, IClock clock)
 {
-    public async Task ExecuteAsync(Guid userId, Guid id, CancellationToken ct)
+    /// <param name="actualAmount">Valor realmente pago/recebido; omitido, vale o programado.</param>
+    public async Task ExecuteAsync(Guid userId, Guid id, decimal? actualAmount, CancellationToken ct)
     {
         await UserGuard.EnsureRegisteredAsync(users, userId, ct);
         var tx = await new TransactionContext(transactions, categories, cards).GetAsync(userId, id, ct);
-        tx.MarkPaid();
+        tx.MarkPaid(actualAmount);
         await transactions.SaveChangesAsync(ct);
         await recurrence.EnsureAsync(userId, DateOnly.FromDateTime(clock.UtcNow), ct);
     }
