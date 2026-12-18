@@ -6,6 +6,7 @@ using Contabilidade.Application.Abstractions;
 using Contabilidade.Application.Transactions;
 using Contabilidade.Domain.Accounts;
 using Contabilidade.Domain.Categories;
+using Contabilidade.Domain.Goals;
 using Contabilidade.Domain.Investments;
 using Contabilidade.Domain.Transactions;
 using Contabilidade.Domain.Users;
@@ -25,7 +26,7 @@ public sealed record SavingsTipsDto(
 /// </summary>
 public sealed class GetSavingsTips(
     ITransactionRepository transactions, ICategoryRepository categories, IAccountRepository accounts,
-    IInvestmentRepository investments, IUserRepository users, IClock clock)
+    IInvestmentRepository investments, IUserRepository users, IClock clock, IGoalRepository goals)
 {
     private static readonly CultureInfo Br = new("pt-BR");
     // Palavra inteira (\b): "mora" não pode casar com "AMORA COSMETICOS", nem "iof" com outra palavra.
@@ -159,21 +160,25 @@ public sealed class GetSavingsTips(
             null, topCats.Select(x => new AdviceFact(x.Name, $"{Money(x.Sum)} ({(int)Math.Round(x.Sum / refExpenseTotal * 100)}%)")).ToList()));
 
         // ---- 7) Taxa de poupança
+        var goalSaved = valid.Where(t => t.GoalId is not null && t.Status == TransactionStatus.Paid && InRef(t)).Sum(t => t.Amount);
+        List<AdviceFact> SavingFacts() => goalSaved > 0
+            ? [new("Renda", Money(refIncome)), new("Despesas", Money(refExpenseTotal)), new("Guardado em objetivos", Money(goalSaved))]
+            : [new("Renda", Money(refIncome)), new("Despesas", Money(refExpenseTotal))];
         if (rate is { } r2)
         {
             var pct = (int)Math.Round(r2 * 100);
             if (r2 < 0)
                 tips.Add(new("poupanca", "alert", "Você gastou mais do que ganhou",
                     $"Em {monthLabel} as despesas ({Money(refExpenseTotal)}) passaram da renda ({Money(refIncome)}) em {Money(refExpenseTotal - refIncome)}. Isso consome reserva ou gera dívida; corte primeiro os supérfluos.",
-                    refExpenseTotal - refIncome, [new("Renda", Money(refIncome)), new("Despesas", Money(refExpenseTotal))]));
+                    refExpenseTotal - refIncome, SavingFacts()));
             else if (r2 < 0.10m)
                 tips.Add(new("poupanca", "attention", $"Você poupou só {pct}% da renda",
                     $"Sobraram {Money(refIncome - refExpenseTotal)} de {Money(refIncome)} em {monthLabel}. Uma meta saudável é guardar de 10% a 20%: {Money(refIncome * 0.10m)} a {Money(refIncome * 0.20m)} por mês.",
-                    refIncome * 0.10m - (refIncome - refExpenseTotal), [new("Renda", Money(refIncome)), new("Despesas", Money(refExpenseTotal))]));
+                    refIncome * 0.10m - (refIncome - refExpenseTotal), SavingFacts()));
             else if (r2 >= 0.20m)
                 tips.Add(new("poupanca", "good", $"Ótimo: você poupou {pct}% da renda",
                     $"Sobraram {Money(refIncome - refExpenseTotal)} em {monthLabel}. Mantenha o ritmo e coloque esse dinheiro para render (veja a tela de Contas).",
-                    null, [new("Renda", Money(refIncome)), new("Despesas", Money(refExpenseTotal))]));
+                    null, SavingFacts()));
         }
 
         // ---- 8) Reserva de emergência
@@ -194,6 +199,39 @@ public sealed class GetSavingsTips(
             else if (months < 3) tips.Add(new("reserva", "attention", "Reserva de emergência abaixo de 3 meses", $"Sua reserva cobre {months.ToString("0.#", Br)} meses de despesas. A meta é de 3 a 6 meses ({Money(avgMonthly * 3)} a {Money(avgMonthly * 6)}).", null, facts));
             else if (months >= 6) tips.Add(new("reserva", "good", "Reserva de emergência sólida", $"Sua reserva cobre {months.ToString("0.#", Br)} meses de despesas. Dá para pensar em investir o excedente.", null, facts));
         }
+
+        // ---- 9) Objetivos: ritmo da arrecadação em relação ao que falta até o prazo
+        var behind = new List<SavingsTipDto>();
+        var onTrack = 0;
+        foreach (var g in await goals.ListAsync(userId, ct))
+        {
+            if (g.RemainingAmount <= 0) continue;
+            var needed = g.MonthlyNeeded(today);
+            var pace = g.Collecting ? g.CollectingAmount : g.MonthlyPlan;
+            var deadlineLabel = g.Deadline.ToString("MMMM 'de' yyyy", Br);
+            var facts = new List<AdviceFact> { new("Falta", Money(g.RemainingAmount)), new("Prazo", deadlineLabel) };
+            if (needed is null)
+                behind.Add(new($"objetivo:{g.Id}", "attention", $"Prazo do objetivo \"{g.Name}\" encerrou",
+                    $"Faltam {Money(g.RemainingAmount)} e o prazo ({deadlineLabel}) já passou. Estenda o prazo ou faça um aporte para concluir.", null, facts));
+            else if (pace < needed * 0.95m)
+            {
+                facts.Add(new(g.Collecting ? "Arrecadação" : "Plano mensal", Money(pace)));
+                facts.Add(new("Necessário por mês", Money(needed.Value)));
+                behind.Add(new($"objetivo:{g.Id}", "attention", $"Objetivo \"{g.Name}\" está abaixo do ritmo",
+                    $"Para chegar em {deadlineLabel} é preciso guardar {Money(needed.Value)} por mês, mas {(g.Collecting ? "a arrecadação" : "o plano")} é de {Money(pace)}. "
+                    + (g.Collecting ? "Recalcule a arrecadação com o valor necessário." : "Inicie a arrecadação com o valor necessário, na tela Objetivos."),
+                    needed.Value - pace, facts));
+            }
+            else if (!g.Collecting)
+                behind.Add(new($"objetivo:{g.Id}", "info", $"Automatize o objetivo \"{g.Name}\"",
+                    $"Seu plano de {Money(pace)} por mês cobre o que falta até {deadlineLabel}. Inicie a arrecadação na tela Objetivos para as saídas serem criadas em Lançamentos todo mês.",
+                    null, facts));
+            else onTrack++;
+        }
+        tips.AddRange(behind.OrderByDescending(t => t.MonthlySaving ?? 0m).Take(3));
+        if (onTrack > 0)
+            tips.Add(new("objetivos-ok", "good", onTrack == 1 ? "Objetivo com arrecadação em dia" : $"{onTrack} objetivos com arrecadação em dia",
+                "As saídas mensais cobrem o que falta até o prazo. Pague-as no vencimento para manter o ritmo.", null, []));
 
         return new(monthLabel, refIncome, refExpenseTotal, rate, true,
             tips.OrderBy(t => Array.IndexOf(Order, t.Severity)).ThenByDescending(t => t.MonthlySaving ?? 0m).ToList());

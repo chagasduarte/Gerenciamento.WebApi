@@ -4,6 +4,7 @@ using Contabilidade.Application.Cards;
 using Contabilidade.Application.Categories;
 using Contabilidade.Application.Common;
 using Contabilidade.Application.Dashboard;
+using Contabilidade.Application.Goals;
 using Contabilidade.Application.Insights;
 using Contabilidade.Application.Transactions;
 using Contabilidade.Application.Wealth;
@@ -22,7 +23,7 @@ public sealed record AgentReply(string Answer, SuggestedTransaction? Suggestion)
 public sealed class AskAgent(
     IUserRepository users, IAiChat chat, IClock clock,
     ListMonthTransactions listMonth, GetMonthSummary summary, ListCards listCards, ListCategories listCategories,
-    ListAccounts listAccounts, ListInvestments listInvestments, GetNetWorth netWorth, GetSavingsTips savingsTips)
+    ListAccounts listAccounts, ListInvestments listInvestments, GetNetWorth netWorth, GetSavingsTips savingsTips, ListGoals listGoals)
 {
     private const int MaxSteps = 5, MaxHistory = 6, MaxItems = 30;
 
@@ -121,6 +122,10 @@ public sealed class AskAgent(
                     return Json(new { mesAnalisado = t.ReferenceMonth, renda = t.Income, despesas = t.Expenses, taxaPoupanca = t.SavingRate,
                         dicas = t.Tips.Select(x => new { titulo = x.Title, detalhe = x.Message, economiaMensalPossivel = x.MonthlySaving, gravidade = x.Severity }) });
                 }
+                case "listar_objetivos":
+                    return Json((await listGoals.ExecuteAsync(userId, ct)).Select(g => new { nome = g.Name, tipo = g.Type, meta = g.TargetAmount, guardado = g.SavedAmount,
+                        falta = g.RemainingAmount, prazo = g.Deadline, mesesRestantes = g.MonthsRemaining, necessarioPorMes = g.MonthlyNeeded, planoMensal = g.MonthlyPlan,
+                        arrecadando = g.Collecting, valorArrecadacao = g.Collecting ? g.CollectingAmount : (decimal?)null, saidasPendentes = g.PendingCount, proximaSaida = g.NextDueDate }));
                 case "listar_contas":
                     return Json((await listAccounts.ExecuteAsync(userId, ct)).Select(a => new { nome = a.Name, tipo = a.Type, saldo = a.Balance }));
                 case "listar_investimentos":
@@ -157,6 +162,7 @@ public sealed class AskAgent(
         - listar_cartoes {}: cartões, limite e valor comprometido.
         - listar_categorias {}: categorias do usuário.
         - dicas_economia {}: análise pronta de onde economizar (categorias que subiram, supérfluos, juros, assinaturas, reserva).
+        - listar_objetivos {}: objetivos (metas), quanto falta, prazo, ritmo necessário e se a arrecadação mensal está ativa.
         - listar_contas {}: contas bancárias e saldos (dinheiro guardado).
         - listar_investimentos {}: investimentos, valor aplicado, valor atual e rentabilidade.
         - patrimonio {}: total em contas, investimentos, dívida de empréstimos e patrimônio.
@@ -169,6 +175,8 @@ public sealed class AskAgent(
         Você: {"tool":"resumo_mes","args":{"year":2026,"month":11}}
         Usuário: onde posso economizar?
         Você: {"tool":"dicas_economia","args":{}}
+        Usuário: quanto falta para meus objetivos?
+        Você: {"tool":"listar_objetivos","args":{}}
         Usuário: quanto tenho investido?
         Você: {"tool":"listar_investimentos","args":{}}
         Usuário: quanto dinheiro tenho guardado?

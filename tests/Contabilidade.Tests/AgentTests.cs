@@ -31,7 +31,8 @@ public class AgentTests
             new Contabilidade.Application.Wealth.ListAccounts(t.Accounts, t.Users),
             new Contabilidade.Application.Wealth.ListInvestments(t.Investments, t.Users),
             new Contabilidade.Application.Wealth.GetNetWorth(t.Accounts, t.Investments, t.Loans, t.Users),
-            new Contabilidade.Application.Insights.GetSavingsTips(t.Transactions, t.Categories, t.Accounts, t.Investments, t.Users, t.Clock));
+            new Contabilidade.Application.Insights.GetSavingsTips(t.Transactions, t.Categories, t.Accounts, t.Investments, t.Users, t.Clock, t.Goals),
+            new Contabilidade.Application.Goals.ListGoals(t.Goals, t.Transactions, t.Users, t.Clock));
     }
 
     private static Task Seed(TestDb t, Guid user, string desc, decimal amount) =>
@@ -121,5 +122,25 @@ public class AgentTests
         var result = chat.Calls[1][^1].Text;
         Assert.Contains("1234", result);
         Assert.DoesNotContain("987654", result);
+    }
+
+    [Fact]
+    public async Task Ferramenta_listar_objetivos_devolve_so_os_do_usuario()
+    {
+        using var t = new TestDb();
+        var me = (await t.AddRegisteredUserAsync("eu@example.com", "11144477735")).Id;
+        var other = (await t.AddRegisteredUserAsync("outro@example.com", "52998224725")).Id;
+        var create = new Contabilidade.Application.Goals.CreateGoal(t.Goals, t.Users, t.Clock);
+        await create.ExecuteAsync(me, new("Viagem Europa", "Viagem", 12_000m, 1_000m, 2_000m, new DateOnly(2027, 12, 15)), default);
+        await create.ExecuteAsync(other, new("OBJETIVO-SECRETO", "Outro", 500m, 50m, 0m, new DateOnly(2027, 12, 15)), default);
+        var chat = new ScriptedChat(true, """{"tool":"listar_objetivos","args":{}}""", """{"answer":"Faltam R$ 10.000,00."}""");
+
+        var reply = await Agent(t, chat).ExecuteAsync(me, "quanto falta para meus objetivos?", null, default);
+
+        Assert.Equal("Faltam R$ 10.000,00.", reply.Answer);
+        var tool = chat.Calls[1][^1].Text;
+        Assert.Contains("Viagem Europa", tool);
+        Assert.Contains("10000", tool);
+        Assert.DoesNotContain("OBJETIVO-SECRETO", tool);
     }
 }

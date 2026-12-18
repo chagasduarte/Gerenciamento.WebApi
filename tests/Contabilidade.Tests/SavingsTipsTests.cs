@@ -1,6 +1,7 @@
 using Contabilidade.Application.Insights;
 using Contabilidade.Application.Transactions;
 using Contabilidade.Domain.Categories;
+using Contabilidade.Domain.Transactions;
 
 namespace Contabilidade.Tests;
 
@@ -14,7 +15,7 @@ public class SavingsTipsTests
         await new CreateTransaction(t.Transactions, t.Categories, t.Cards, t.Users, t.Clock)
             .ExecuteAsync(u, new(type, description, amount, date, "paid", category, null, null, null, null), default);
 
-    private static GetSavingsTips Tips(TestDb t) => new(t.Transactions, t.Categories, t.Accounts, t.Investments, t.Users, t.Clock);
+    private static GetSavingsTips Tips(TestDb t) => new(t.Transactions, t.Categories, t.Accounts, t.Investments, t.Users, t.Clock, t.Goals);
 
     [Fact]
     public async Task Sem_despesas_no_ultimo_mes_fechado_pede_dados()
@@ -147,5 +148,50 @@ public class SavingsTipsTests
         var fees = Assert.Single(r.Tips, x => x.Id == "juros-tarifas");
         Assert.Equal(10m, fees.MonthlySaving); // só os 60 da tarifa: 60 / 6
         Assert.DoesNotContain(fees.Facts, f => f.Label.Contains("AMORA"));
+    }
+
+    private static async Task<Contabilidade.Application.Goals.GoalDto> AddGoal(TestDb t, Guid u, string name, decimal target, decimal plan) =>
+        await new Contabilidade.Application.Goals.CreateGoal(t.Goals, t.Users, t.Clock)
+            .ExecuteAsync(u, new(name, "Viagem", target, plan, 0m, new DateOnly(2027, 12, 15)), default);
+
+    [Fact]
+    public async Task Objetivo_abaixo_do_ritmo_e_objetivo_em_dia_geram_dicas_diferentes()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        await Add(t, u, "income", "Salário", 5000m, new(2026, 11, 5));
+        await Add(t, u, "expense", "Mercado", 800m, new(2026, 11, 10), Food);
+        await AddGoal(t, u, "Viagem", 12_000m, 100m);                       // precisa de 1.000/mês, plano de 100
+        var ok = await AddGoal(t, u, "Reserva", 12_000m, 1_000m);
+        var coll = new Contabilidade.Application.Goals.GoalCollection(t.Transactions, t.Clock);
+        await new Contabilidade.Application.Goals.StartGoalCollection(t.Goals, t.Transactions, t.Users, t.Clock, coll).ExecuteAsync(u, ok.Id, null, null, default);
+
+        var r = await Tips(t).ExecuteAsync(u, default);
+
+        var behind = Assert.Single(r.Tips, x => x.Id.StartsWith("objetivo:"));
+        Assert.Equal("attention", behind.Severity);
+        Assert.Contains("Viagem", behind.Title);
+        Assert.Equal(900m, behind.MonthlySaving);
+        Assert.Contains(r.Tips, x => x.Id == "objetivos-ok" && x.Severity == "good");
+    }
+
+    [Fact]
+    public async Task Dinheiro_guardado_em_objetivos_nao_e_despesa_e_aparece_na_poupanca()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        await Add(t, u, "income", "Salário", 5000m, new(2026, 11, 5));
+        await Add(t, u, "expense", "Mercado", 1000m, new(2026, 11, 10), Food);
+        var goal = await AddGoal(t, u, "Viagem", 12_000m, 500m);
+        var saved = Transaction.ForGoal(u, goal.Id, "Viagem", 500m, new(2026, 11, 20), SystemCatalog.CategoryId(8), DateTime.UtcNow);
+        saved.MarkPaid();
+        await t.Transactions.AddRangeAsync([saved], default);
+        await t.Transactions.SaveChangesAsync(default);
+
+        var r = await Tips(t).ExecuteAsync(u, default);
+
+        Assert.Equal(1000m, r.Expenses); // os R$ 500 do objetivo não entram nas despesas
+        var saving = Assert.Single(r.Tips, x => x.Id == "poupanca");
+        Assert.Contains(saving.Facts, f => f.Label == "Guardado em objetivos" && f.Value.Contains("500"));
     }
 }
