@@ -1,0 +1,102 @@
+using Contabilidade.Application.Insights;
+using Contabilidade.Application.Transactions;
+using Contabilidade.Domain.Categories;
+
+namespace Contabilidade.Tests;
+
+public class SavingsTipsTests
+{
+    // Relógio do teste: 15/12/2026 → último mês fechado = novembro/2026; base = ago, set e out.
+    private static readonly Guid Food = SystemCatalog.CategoryId(1);
+    private static readonly Guid Leisure = SystemCatalog.CategoryId(6);
+
+    private static async Task Add(TestDb t, Guid u, string type, string description, decimal amount, DateOnly date, Guid? category = null) =>
+        await new CreateTransaction(t.Transactions, t.Categories, t.Cards, t.Users, t.Clock)
+            .ExecuteAsync(u, new(type, description, amount, date, "paid", category, null, null, null, null), default);
+
+    private static GetSavingsTips Tips(TestDb t) => new(t.Transactions, t.Categories, t.Accounts, t.Investments, t.Users, t.Clock);
+
+    [Fact]
+    public async Task Sem_despesas_no_ultimo_mes_fechado_pede_dados()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+
+        var r = await Tips(t).ExecuteAsync(u, default);
+
+        Assert.False(r.HasEnoughData);
+        Assert.Contains(r.Tips, x => x.Id == "sem-dados");
+    }
+
+    [Fact]
+    public async Task Categoria_que_subiu_acima_da_media_vira_alerta_com_a_economia_possivel()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        foreach (var m in new[] { 8, 9, 10 }) await Add(t, u, "expense", "Mercado", 500m, new(2026, m, 10), Food);
+        await Add(t, u, "expense", "Mercado", 1000m, new(2026, 11, 10), Food); // dobrou
+        await Add(t, u, "income", "Salário", 5000m, new(2026, 11, 5));
+
+        var r = await Tips(t).ExecuteAsync(u, default);
+
+        var tip = Assert.Single(r.Tips, x => x.Id.StartsWith("sobe:"));
+        Assert.Equal("alert", tip.Severity);
+        Assert.Equal(500m, tip.MonthlySaving); // 1.000 − média de 500
+        Assert.Contains("100%", tip.Title);
+        Assert.Equal(1000m, r.Expenses);
+        Assert.Equal(0.8m, r.SavingRate);
+    }
+
+    [Fact]
+    public async Task Supérfluos_acima_de_10_por_cento_da_renda_geram_dica()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        await Add(t, u, "income", "Salário", 4000m, new(2026, 11, 5));
+        await Add(t, u, "expense", "Cinema e jogos", 800m, new(2026, 11, 12), Leisure); // 20% da renda
+
+        var r = await Tips(t).ExecuteAsync(u, default);
+
+        var tip = Assert.Single(r.Tips, x => x.Id == "superfluos");
+        Assert.Equal(800m - 4000m * 0.08m, tip.MonthlySaving);
+    }
+
+    [Fact]
+    public async Task Juros_e_tarifas_somam_os_seis_meses_e_pix_nao_vira_assinatura()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        foreach (var m in new[] { 7, 8, 9, 10, 11 })
+        {
+            await Add(t, u, "expense", "Pagamento de tarifa pacote", 59.90m, new(2026, m, 5));
+            await Add(t, u, "expense", "Pix enviado Maria Silva", 300m, new(2026, m, 6)); // recorrente, mas é PIX
+            await Add(t, u, "expense", "Netflix", 39.90m, new(2026, m, 7));
+        }
+
+        var r = await Tips(t).ExecuteAsync(u, default);
+
+        var fees = Assert.Single(r.Tips, x => x.Id == "juros-tarifas");
+        Assert.Equal(59.90m * 5, fees.MonthlySaving * 6);
+        var subs = Assert.Single(r.Tips, x => x.Id == "assinaturas");
+        Assert.Equal(39.90m, subs.MonthlySaving);
+        Assert.DoesNotContain(subs.Facts, f => f.Label.Contains("Pix", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Gastar_mais_que_ganhar_e_reserva_baixa_geram_alertas_e_dados_sao_isolados()
+    {
+        using var t = new TestDb();
+        var a = (await t.AddRegisteredUserAsync("a@example.com", "11144477735")).Id;
+        var b = (await t.AddRegisteredUserAsync("b@example.com", "52998224725")).Id;
+        await Add(t, a, "income", "Salário", 2000m, new(2026, 11, 5));
+        await Add(t, a, "expense", "Aluguel e contas", 3000m, new(2026, 11, 8), Food);
+        await new Contabilidade.Application.Wealth.CreateAccount(t.Accounts, t.Users, t.Clock).ExecuteAsync(a, new("Corrente", "checking", 500m), default);
+
+        var ra = await Tips(t).ExecuteAsync(a, default);
+        var rb = await Tips(t).ExecuteAsync(b, default);
+
+        Assert.Equal("alert", ra.Tips.Single(x => x.Id == "poupanca").Severity);
+        Assert.Equal("alert", ra.Tips.Single(x => x.Id == "reserva").Severity); // 500 cobre menos de 1 mês
+        Assert.False(rb.HasEnoughData);
+    }
+}

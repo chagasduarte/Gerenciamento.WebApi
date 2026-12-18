@@ -4,6 +4,7 @@ using Contabilidade.Application.Cards;
 using Contabilidade.Application.Categories;
 using Contabilidade.Application.Common;
 using Contabilidade.Application.Dashboard;
+using Contabilidade.Application.Insights;
 using Contabilidade.Application.Transactions;
 using Contabilidade.Application.Wealth;
 using Contabilidade.Domain.Users;
@@ -21,7 +22,7 @@ public sealed record AgentReply(string Answer, SuggestedTransaction? Suggestion)
 public sealed class AskAgent(
     IUserRepository users, IAiChat chat, IClock clock,
     ListMonthTransactions listMonth, GetMonthSummary summary, ListCards listCards, ListCategories listCategories,
-    ListAccounts listAccounts, ListInvestments listInvestments, GetNetWorth netWorth)
+    ListAccounts listAccounts, ListInvestments listInvestments, GetNetWorth netWorth, GetSavingsTips savingsTips)
 {
     private const int MaxSteps = 5, MaxHistory = 6, MaxItems = 30;
 
@@ -114,6 +115,12 @@ public sealed class AskAgent(
                 }
                 case "listar_cartoes":
                     return Json((await listCards.ExecuteAsync(userId, ct)).Select(c => new { nome = c.Name, limite = c.Limit, comprometido = c.Committed, disponivel = c.Available, diaFechamento = c.InvoiceDay }));
+                case "dicas_economia":
+                {
+                    var t = await savingsTips.ExecuteAsync(userId, ct);
+                    return Json(new { mesAnalisado = t.ReferenceMonth, renda = t.Income, despesas = t.Expenses, taxaPoupanca = t.SavingRate,
+                        dicas = t.Tips.Select(x => new { titulo = x.Title, detalhe = x.Message, economiaMensalPossivel = x.MonthlySaving, gravidade = x.Severity }) });
+                }
                 case "listar_contas":
                     return Json((await listAccounts.ExecuteAsync(userId, ct)).Select(a => new { nome = a.Name, tipo = a.Type, saldo = a.Balance }));
                 case "listar_investimentos":
@@ -149,6 +156,7 @@ public sealed class AskAgent(
         - listar_lancamentos {"year":2026,"month":12,"tipo":"entrada|saida","limite":30}: lançamentos do mês e totais.
         - listar_cartoes {}: cartões, limite e valor comprometido.
         - listar_categorias {}: categorias do usuário.
+        - dicas_economia {}: análise pronta de onde economizar (categorias que subiram, supérfluos, juros, assinaturas, reserva).
         - listar_contas {}: contas bancárias e saldos (dinheiro guardado).
         - listar_investimentos {}: investimentos, valor aplicado, valor atual e rentabilidade.
         - patrimonio {}: total em contas, investimentos, dívida de empréstimos e patrimônio.
@@ -159,6 +167,8 @@ public sealed class AskAgent(
         Você: {"tool":"listar_cartoes","args":{}}
         Usuário: quanto gastei em novembro de 2026?
         Você: {"tool":"resumo_mes","args":{"year":2026,"month":11}}
+        Usuário: onde posso economizar?
+        Você: {"tool":"dicas_economia","args":{}}
         Usuário: quanto tenho investido?
         Você: {"tool":"listar_investimentos","args":{}}
         Usuário: quanto dinheiro tenho guardado?

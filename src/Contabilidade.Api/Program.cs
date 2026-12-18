@@ -71,6 +71,7 @@ app.MapBudgets();
 app.MapLoans();
 app.MapGoals();
 app.MapWealth();
+app.MapInsights();
 app.MapStatementImport();
 app.MapReports();
 app.MapDashboard();

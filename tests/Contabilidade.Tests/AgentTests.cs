@@ -30,7 +30,8 @@ public class AgentTests
             new ListCategories(t.Categories, t.Users),
             new Contabilidade.Application.Wealth.ListAccounts(t.Accounts, t.Users),
             new Contabilidade.Application.Wealth.ListInvestments(t.Investments, t.Users),
-            new Contabilidade.Application.Wealth.GetNetWorth(t.Accounts, t.Investments, t.Loans, t.Users));
+            new Contabilidade.Application.Wealth.GetNetWorth(t.Accounts, t.Investments, t.Loans, t.Users),
+            new Contabilidade.Application.Insights.GetSavingsTips(t.Transactions, t.Categories, t.Accounts, t.Investments, t.Users, t.Clock));
     }
 
     private static Task Seed(TestDb t, Guid user, string desc, decimal amount) =>
