@@ -1,4 +1,5 @@
 using Contabilidade.Application.Abstractions;
+using Contabilidade.Application.Auth;
 using Contabilidade.Application.Common;
 using Contabilidade.Application.Transactions;
 using Contabilidade.Domain.Users;
@@ -9,7 +10,8 @@ using Contabilidade.Domain.Transactions;
 namespace Contabilidade.Application.Imports;
 
 public sealed record StatementItemDto(
-    DateOnly Date, string Description, decimal Amount, string Type, Guid? CategoryId, string? CategoryName, bool Duplicate);
+    DateOnly Date, string Description, decimal Amount, string Type, Guid? CategoryId, string? CategoryName, bool Duplicate,
+    string? Kind = null, bool NeedsAi = false);
 
 public sealed record StatementPreviewDto(IReadOnlyList<StatementItemDto> Items, int Skipped, int Duplicates, string? Warning = null);
 
@@ -28,7 +30,9 @@ public sealed class PreviewStatement(
     /// <param name="pdfBase64">Conteúdo do PDF em base64 (ou nulo, se vier CSV).</param>
     public async Task<StatementPreviewDto> ExecuteAsync(Guid userId, string? csv, string? pdfBase64, CancellationToken ct)
     {
-        await UserGuard.EnsureRegisteredAsync(users, userId, ct);
+        var user = await users.GetByIdAsync(userId, ct) ?? throw new AuthException("Usuário não encontrado.");
+        if (!user.IsRegistered) throw new DomainException("Conclua seu cadastro antes de continuar.");
+        var classifier = new StatementClassifier(user.Name);
         var parsed = string.IsNullOrWhiteSpace(pdfBase64)
             ? BankStatementParser.Parse(csv ?? "")
             : BankStatementParser.ParsePdfText(pdf.Extract(DecodePdf(pdfBase64)), clock.UtcNow.Year);
@@ -39,6 +43,8 @@ public sealed class PreviewStatement(
         var history = await transactions.ListRangeAsync(userId, min.AddMonths(-12), max, ct);
         var visible = await categories.ListVisibleAsync(userId, ct);
         var names = visible.ToDictionary(c => c.Id, c => c.Name);
+        var hasIncomeCategories = visible.Any(c => c.Type == CategoryType.Income);
+        var hasExpenseCategories = visible.Any(c => c.Type == CategoryType.Expense);
         var categorizer = new StatementCategorizer(history, visible);
 
         // Já lançado = mesmo tipo, valor e dia (o extrato não traz outro identificador). Cada existente casa uma vez só.
@@ -49,8 +55,13 @@ public sealed class PreviewStatement(
             var type = row.IsIncome ? TransactionType.Income : TransactionType.Expense;
             var match = existing.FirstOrDefault(t => !taken.Contains(t.Id) && t.Type == type && t.Amount == row.Amount && t.Date == row.Date);
             if (match is not null) taken.Add(match.Id);
-            var (catId, catName) = categorizer.Suggest(row.Description, row.IsIncome, names);
-            items.Add(new(row.Date, row.Description, row.Amount, type.ToString(), catId, catName, match is not null));
+            var kind = classifier.Classify(row.Description);
+            // Movimentações que não são gasto/receita não levam categoria; PIX de pessoa só se o usuário já tiver categorizado antes.
+            var (catId, catName) = kind is StatementKind.OwnTransfer or StatementKind.CardInvoice or StatementKind.Investment
+                ? (null, null)
+                : categorizer.Suggest(row.Description, row.IsIncome, names, allowKeywords: kind != StatementKind.PersonPix);
+            var needsAi = catId is null && kind is null && (row.IsIncome ? hasIncomeCategories : hasExpenseCategories);
+            items.Add(new(row.Date, row.Description, row.Amount, type.ToString(), catId, catName, match is not null, kind, needsAi));
         }
         return new(items, parsed.SkippedLines, items.Count(i => i.Duplicate), parsed.Warning);
     }

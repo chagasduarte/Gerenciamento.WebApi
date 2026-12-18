@@ -45,12 +45,12 @@ public sealed class StatementCategorizer
         }
     }
 
-    public (Guid? Id, string? Name) Suggest(string description, bool isIncome, IReadOnlyDictionary<Guid, string> names)
+    public (Guid? Id, string? Name) Suggest(string description, bool isIncome, IReadOnlyDictionary<Guid, string> names, bool allowKeywords = true)
     {
         var type = isIncome ? TransactionType.Income : TransactionType.Expense;
         if (_history.TryGetValue(Compose(DescriptionKey(description), type), out var fromHistory))
             return (fromHistory, names.GetValueOrDefault(fromHistory));
-        if (isIncome) return (null, null);
+        if (isIncome || !allowKeywords) return (null, null);
 
         var text = CategoryMapper.SortKey(description);
         foreach (var (word, categoryName) in Keywords)
@@ -62,9 +62,15 @@ public sealed class StatementCategorizer
     /// <summary>Chave estável da descrição: sem acento, sem números e pontuação, só as 3 primeiras palavras.</summary>
     internal static string DescriptionKey(string description)
     {
-        var s = Regex.Replace(CategoryMapper.SortKey(description), @"[^a-z ]+", " ");
-        return string.Join(' ', s.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => w.Length > 1).Take(3));
+        var words = Regex.Replace(CategoryMapper.SortKey(description), @"[^a-z ]+", " ")
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => w.Length > 1).ToList();
+        // Palavras que só dizem o tipo da operação ("pagamento de pix qr code ...") não identificam o destino.
+        var specific = words.Where(w => !Generic.Contains(w)).ToList();
+        return string.Join(' ', (specific.Count > 0 ? specific : words).Take(3));
     }
+
+    private static readonly HashSet<string> Generic = ["pix", "enviado", "recebido", "pagamento", "pagto", "de", "da", "do", "qr", "code", "compra",
+        "debito", "credito", "transferencia", "transf", "ted", "doc", "saida", "entrada", "efetuado", "devolvido"];
 
     private static string Compose(string key, TransactionType type) => $"{type}:{key}";
 }

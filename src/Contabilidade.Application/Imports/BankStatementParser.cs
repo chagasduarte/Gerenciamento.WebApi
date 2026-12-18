@@ -32,7 +32,8 @@ public static class BankStatementParser
 
         // Cabeçalho: primeira linha (entre as 20 primeiras) com uma coluna de data e uma de valor/débito/crédito.
         var headerIndex = -1;
-        int dateCol = -1, descCol = -1, amountCol = -1, debitCol = -1, creditCol = -1;
+        int dateCol = -1, amountCol = -1, debitCol = -1, creditCol = -1;
+        List<int> descCols = [];
         for (var i = 0; i < Math.Min(table.Count, 20) && headerIndex < 0; i++)
         {
             var keys = table[i].Select(Key).ToList();
@@ -42,10 +43,15 @@ public static class BankStatementParser
             var cre = keys.FindIndex(k => k.StartsWith("credito") || k.StartsWith("entrada"));
             if (d < 0 || (a < 0 && (deb < 0 || cre < 0))) continue;
             headerIndex = i; dateCol = d; amountCol = a; debitCol = deb; creditCol = cre;
-            descCol = keys.FindIndex(k => DescHeaders.Any(k.StartsWith));
-            if (descCol < 0) descCol = keys.FindIndex(k => k.Length > 0 && k != keys[d] && !k.StartsWith("valor") && !k.StartsWith("saldo") && !k.StartsWith("debito") && !k.StartsWith("credito"));
+            // Bancos como o Inter trazem "Histórico" (tipo da operação) e "Descrição" (quem/o quê): usa as duas.
+            descCols = keys.Select((k, idx) => (k, idx)).Where(x => x.idx != d && DescHeaders.Any(x.k.StartsWith)).Select(x => x.idx).ToList();
+            if (descCols.Count == 0)
+            {
+                var fallback = keys.FindIndex(k => k.Length > 0 && k != keys[d] && !k.StartsWith("valor") && !k.StartsWith("saldo") && !k.StartsWith("debito") && !k.StartsWith("credito"));
+                if (fallback >= 0) descCols = [fallback];
+            }
         }
-        if (headerIndex < 0 || descCol < 0)
+        if (headerIndex < 0 || descCols.Count == 0)
             throw new DomainException("Não reconheci as colunas do extrato. O arquivo precisa ter data, descrição e valor (ou débito e crédito) no cabeçalho.");
 
         var rows = new List<StatementRow>();
@@ -54,7 +60,7 @@ public static class BankStatementParser
         {
             string Cell(int c) => c >= 0 && c < cells.Count ? cells[c].Trim() : "";
             if (!TryDate(Cell(dateCol), out var date)) { skipped++; continue; }
-            var description = Collapse(Cell(descCol));
+            var description = Collapse(string.Join(" - ", descCols.Select(Cell).Where(c => c.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)));
             if (description.Length == 0 || Key(description).StartsWith("saldo")) { skipped++; continue; }
 
             decimal amount;
@@ -91,60 +97,121 @@ public static class BankStatementParser
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
     private static readonly string[] IncomeWords = ["recebid", "credito", "deposito", "salario", "rendimento", "estorno", "reembolso", "devolu", "resgate", "cashback"];
 
+    private static readonly System.Text.RegularExpressions.Regex TableHeader = new(
+        @"^\s*data\b.*\b(valor|saldo)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     /// <summary>
-    /// Lê o texto de um extrato em PDF: cada linha que começa com uma data e traz um valor vira um lançamento.
-    /// Sem ano na data, usa o ano que aparece no documento (ou <paramref name="fallbackYear"/>). Quando há dois valores
-    /// na linha, o primeiro é o lançamento e o último, o saldo. Entrada/saída vem do sinal, de parênteses ou de C/D;
-    /// se o PDF não indica, deduz pela descrição e avisa.
+    /// Lê o texto de um extrato em PDF. Um lançamento começa numa linha com data; a descrição pode continuar nas linhas
+    /// seguintes (Itaú quebra nomes longos) e termina na linha que fecha com o valor (e, às vezes, o saldo). Linhas de data
+    /// só com valor são saldo do dia e são ignoradas. Sem ano na data, usa o ano do documento (ou <paramref name="fallbackYear"/>).
+    /// Entrada/saída vem do sinal, de parênteses ou de C/D; se o PDF usa "-" nas saídas, valor sem sinal é entrada. Só quando
+    /// nada indica o sinal é que deduz pela descrição, e avisa.
     /// </summary>
     public static ParsedStatement ParsePdfText(string text, int fallbackYear)
     {
         if (string.IsNullOrWhiteSpace(text))
             throw new DomainException("O PDF não tem texto selecionável (talvez seja uma imagem escaneada). Exporte o extrato em CSV ou envie um PDF baixado direto do app do banco.");
-        if (text.Length > MaxChars) throw new DomainException("O arquivo é grande demais.");
+        if (text.Length > MaxChars * 3) throw new DomainException("O arquivo é grande demais.");
 
         var yearMatch = System.Text.RegularExpressions.Regex.Match(text, @"\b(20\d{2})\b");
         var year = yearMatch.Success ? int.Parse(yearMatch.Groups[1].Value) : fallbackYear;
 
-        var rows = new List<StatementRow>();
+        // (data, descrição, valor, sinal explícito: true=entrada, false=saída, null=sem indicação)
+        var found = new List<(DateOnly Date, string Description, decimal Value, bool? Income)>();
         var skipped = 0;
-        var guessed = 0;
-        foreach (var raw in text.Split(["\r\n", "\n", "\r"], StringSplitOptions.None))
+        DateOnly pendingDate = default;
+        string? pending = null;
+        bool sawMinus = false, sawLetters = false;
+
+        void Flush(bool lastChance)
         {
-            var m = LeadingDate.Match(raw);
-            if (!m.Success) continue;
-            if (!TryPdfDate(m, year, out var date)) { skipped++; continue; }
+            if (pending is null) return;
+            var matches = AmountToken.Matches(pending);
+            var tail = TrailingRun(pending, matches);
+            if (tail.Count == 0) { if (lastChance) skipped++; pending = null; return; }
 
-            var rest = m.Groups["rest"].Value;
-            var amounts = AmountToken.Matches(rest);
-            if (amounts.Count == 0) { skipped++; continue; }
-
-            var first = amounts[0];
-            var description = Collapse(rest[..first.Index]);
-            if (description.Length < 2) description = Collapse(rest[(first.Index + first.Length)..]); // valor antes da descrição
-            description = System.Text.RegularExpressions.Regex.Replace(description, @"\s[-–]\s*$", "");
-            if (description.Length == 0 || Key(description).StartsWith("saldo") || Key(description).StartsWith("total")) { skipped++; continue; }
-            if (!TryAmount(first.Groups["n"].Value, out var value) || value == 0) { skipped++; continue; }
+            var first = tail[0];
+            var description = System.Text.RegularExpressions.Regex.Replace(Collapse(pending[..first.Index]), @"\s[-–]\s*$", "");
+            pending = null;
+            if (description.Length == 0) return; // data + valor, sem descrição: saldo do dia
+            var k = Key(description);
+            if (k.StartsWith("saldo") || k.StartsWith("total")) return;
+            if (!TryAmount(first.Groups["n"].Value, out var value) || value == 0) { skipped++; return; }
 
             bool? income = null;
-            if (first.Groups["neg1"].Success || first.Groups["neg2"].Success || first.Groups["p"].Success) income = false;
-            else if (first.Groups["cd"].Success) income = first.Groups["cd"].Value.Equals("C", StringComparison.OrdinalIgnoreCase);
+            if (first.Groups["neg1"].Success || first.Groups["neg2"].Success || first.Groups["p"].Success) { income = false; sawMinus = true; }
+            else if (first.Groups["cd"].Success) { income = first.Groups["cd"].Value.Equals("C", StringComparison.OrdinalIgnoreCase); sawLetters = true; }
+            found.Add((pendingDate, description.Length > 200 ? description[..200] : description, value, income));
+            if (found.Count > MaxRows) throw new DomainException($"O extrato tem mais de {MaxRows} lançamentos. Divida o arquivo por período.");
+        }
+
+        var lines = text.Split(["\r\n", "\n", "\r"], StringSplitOptions.None);
+        // Se o documento data os lançamentos com ano (dd/MM/aaaa), um "01/06" no começo de linha é parte da descrição
+        // (ex.: "TARIFA ADIANT.DEPOSITANTE 01/06" quebrada em duas linhas), não um novo lançamento.
+        var dated = lines.Select(l => LeadingDate.Match(l)).Where(x => x.Success).ToList();
+        var fullDates = dated.Count(x => HasYear(x));
+        var yearStyle = dated.Count > 0 && fullDates * 2 >= dated.Count;
+
+        foreach (var raw in lines)
+        {
+            if (TableHeader.IsMatch(raw)) { Flush(true); continue; }
+            var m = LeadingDate.Match(raw);
+            if (m.Success && yearStyle && !HasYear(m)) m = System.Text.RegularExpressions.Match.Empty;
+            if (m.Success)
+            {
+                if (pending is not null) Flush(true); // lançamento anterior nunca fechou com valor
+                if (!TryPdfDate(m, year, out pendingDate)) { skipped++; pending = null; continue; }
+                pending = m.Groups["rest"].Value;
+            }
+            else if (pending is not null) pending += " " + raw.Trim();
+            else continue;
+
+            // Fecha assim que o texto acumulado termina em valor.
+            var current = pending ?? "";
+            if (TrailingRun(current, AmountToken.Matches(current)).Count > 0) Flush(false);
+        }
+        Flush(true);
+
+        if (found.Count == 0)
+            throw new DomainException("Não encontrei lançamentos no PDF. Cada lançamento precisa começar com a data e ter o valor; se o seu banco usa outro layout, exporte em CSV.");
+
+        // Se o documento marca saídas com "-"/parênteses/D, valor sem marca é entrada; só sem nenhuma pista deduz pela descrição.
+        var usesMarks = sawMinus && !sawLetters;
+        var guessed = 0;
+        var rows = new List<StatementRow>(found.Count);
+        foreach (var f in found)
+        {
+            var income = f.Income;
             if (income is null)
             {
-                guessed++;
-                var k = Key(description);
-                income = IncomeWords.Any(k.Contains);
+                if (usesMarks) income = true;
+                else { guessed++; income = IncomeWords.Any(Key(f.Description).Contains); }
             }
-            rows.Add(new(date, description.Length > 200 ? description[..200] : description, decimal.Round(value, 2), income.Value));
-            if (rows.Count > MaxRows) throw new DomainException($"O extrato tem mais de {MaxRows} lançamentos. Divida o arquivo por período.");
+            rows.Add(new(f.Date, f.Description, decimal.Round(f.Value, 2), income.Value));
         }
-        if (rows.Count == 0)
-            throw new DomainException("Não encontrei lançamentos no PDF. Cada linha precisa começar com a data e ter o valor; se o seu banco usa outro layout, exporte em CSV.");
         var warning = guessed > 0
             ? $"O PDF não indica se cada valor é entrada ou saída; deduzi pela descrição em {guessed} linha(s). Confira os tipos antes de importar."
             : null;
         return new(rows, skipped, warning);
     }
+
+    /// <summary>Valores colados no fim do texto (valor e, opcionalmente, saldo); vazio se o texto não termina em valor.</summary>
+    private static List<System.Text.RegularExpressions.Match> TrailingRun(string text, System.Text.RegularExpressions.MatchCollection matches)
+    {
+        var run = new List<System.Text.RegularExpressions.Match>();
+        var end = text.TrimEnd().Length;
+        for (var i = matches.Count - 1; i >= 0 && run.Count < 3; i--)
+        {
+            var m = matches[i];
+            if (m.Index + m.Length != end) break;
+            run.Insert(0, m);
+            // o próximo (mais à esquerda) só entra se estiver colado a este, separado por espaço
+            end = text[..m.Index].TrimEnd().Length;
+        }
+        return run;
+    }
+
+    private static bool HasYear(System.Text.RegularExpressions.Match m) => m.Groups["y"].Success || m.Groups["iy"].Success || m.Groups["y2"].Success;
 
     private static bool TryPdfDate(System.Text.RegularExpressions.Match m, int year, out DateOnly date)
     {

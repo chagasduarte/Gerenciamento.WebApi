@@ -1,3 +1,4 @@
+using Contabilidade.Application.Ai;
 using Contabilidade.Application.Imports;
 using Contabilidade.Domain.Common;
 using Contabilidade.Domain.Transactions;
@@ -130,7 +131,7 @@ public class StatementImportTests
         Assert.Equal(230.90m, r.Rows[0].Amount);
         Assert.False(r.Rows[0].IsIncome);
         Assert.True(r.Rows[1].IsIncome);
-        Assert.NotNull(r.Warning); // a segunda linha não tem sinal: tipo deduzido pela descrição, com aviso
+        Assert.Null(r.Warning); // o PDF marca saídas com "-": valor sem sinal é entrada, sem precisar deduzir
     }
 
     [Fact]
@@ -174,5 +175,132 @@ public class StatementImportTests
         Assert.Equal("Alimentação", r.Items[0].CategoryName);
         Assert.Equal("Expense", r.Items[1].Type);
         await Assert.ThrowsAsync<DomainException>(() => useCase.ExecuteAsync(u, null, Convert.ToBase64String("não sou pdf"u8.ToArray()), default));
+    }
+
+    private const string InterCsv = "Extrato Conta Corrente \nConta ;123456\nPeríodo ;17/11/2026 a 17/12/2026\nSaldo ;59,47\n\n" +
+        "Data Lançamento;Histórico;Descrição;Valor;Saldo\n" +
+        "16/12/2026;Pix enviado ;Maria Souza Lima;-200,00;59,47\n" +
+        "11/12/2026;Pix enviado ;Telha Combustiveis E Lubrificantes Ltda;-20,02;366,97\n" +
+        "06/12/2026;Pix recebido ;Francisco Das Chagas Duarte Rodrigues;2.200,00;5.000,00\n" +
+        "04/12/2026;Pagamento efetuado;Pagamento Fatura - FRANCISCO DAS CHAGAS DUART;-2.025,38;2.900,00\n" +
+        "24/11/2026;Aplicação;Cdb Porq Obj Banco Inter S A;-4,00;10,00\n" +
+        "10/12/2026;Pagamento de Título;BANCO BRADESCO S A.- EMPF;-94,95;386,99\n";
+
+    [Fact]
+    public async Task Extrato_do_Inter_combina_historico_e_descricao_e_classifica_as_linhas()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id; // nome cadastrado: "Chagas Duarte"
+
+        var r = await new PreviewStatement(t.Transactions, t.Categories, t.Users, new NoPdf(), t.Clock).ExecuteAsync(u, InterCsv, null, default);
+
+        Assert.Equal(6, r.Items.Count);
+        var person = r.Items[0];
+        Assert.StartsWith("Pix enviado - Maria Souza", person.Description);
+        Assert.Equal(StatementKind.PersonPix, person.Kind);
+        Assert.Null(person.CategoryId);   // PIX para pessoa: sem categoria
+        Assert.False(person.NeedsAi);     // e a IA não é chamada para ele
+        Assert.Null(r.Items[1].Kind);     // PIX para empresa segue o fluxo normal
+        Assert.Equal("Transporte", r.Items[1].CategoryName);
+        Assert.Equal(StatementKind.OwnTransfer, r.Items[2].Kind);
+        Assert.Equal(StatementKind.CardInvoice, r.Items[3].Kind);
+        Assert.Equal(StatementKind.Investment, r.Items[4].Kind);
+        Assert.Null(r.Items[5].Kind);
+        Assert.True(r.Items[5].NeedsAi);  // sem histórico nem palavra-chave: vai para a IA
+    }
+
+    [Fact]
+    public void Extrato_do_Itau_em_pdf_junta_descricao_quebrada_e_ignora_saldo_do_dia()
+    {
+        var text = "FULANO DE TAL\nExtrato conta corrente\nPeríodo de visualização: 01/01/2026 até 17/12/2026\n" +
+            "Data Lançamentos Descrição Valor (R$) Saldo (R$)\n" +
+            "17/12/2026 COMPRA DÉBITO MATEUS SUPRMERCADOS -55,27\n" +
+            "17/12/2026 PIX RECEBIDO THAISSA AGUIAR BOTO\nVASCONCELOS\n136,88\n" +
+            "16/12/2026 266,40\n" +
+            "16/12/2026 PAGAMENTO DE PIX QR\nCODE\nJOSE SERGIO DIAS\nCARNEIRO FILHO\n-15,30\n" +
+            "10/12/2026 281,70\n" +
+            "Data Lançamentos Descrição Valor (R$) Saldo (R$)\n" +
+            "09/12/2026 RESGATE INT RESGATE TEAMUSD10A 300,00\n" +
+            "08/12/2026 PIX RECEBIDO 56.200.841 FABIO AZEVEDO\nADRIANO FILHO\n45,00\n";
+
+        var r = BankStatementParser.ParsePdfText(text, 2020);
+
+        Assert.Equal(5, r.Rows.Count);
+        Assert.Equal(new DateOnly(2026, 12, 17), r.Rows[0].Date);
+        Assert.Equal("PIX RECEBIDO THAISSA AGUIAR BOTO VASCONCELOS", r.Rows[1].Description);
+        Assert.True(r.Rows[1].IsIncome);
+        Assert.Equal("PAGAMENTO DE PIX QR CODE JOSE SERGIO DIAS CARNEIRO FILHO", r.Rows[2].Description);
+        Assert.Equal(15.30m, r.Rows[2].Amount);
+        Assert.False(r.Rows[2].IsIncome);
+        Assert.True(r.Rows[3].IsIncome);
+        Assert.Equal("PIX RECEBIDO 56.200.841 FABIO AZEVEDO ADRIANO FILHO", r.Rows[4].Description);
+        Assert.Null(r.Warning);
+    }
+
+    private sealed class FakeChat(bool local, string reply) : IAiChat
+    {
+        public bool KeepsDataLocal => local;
+        public int Calls { get; private set; }
+        public Task<string> CompleteJsonAsync(IReadOnlyList<ChatMessage> messages, bool vision, CancellationToken ct) { Calls++; return Task.FromResult(reply); }
+    }
+
+    [Fact]
+    public async Task Ia_categoriza_so_com_categorias_que_o_usuario_tem_e_ignora_nomes_inventados()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        var chat = new FakeChat(true, """{"itens":[{"n":1,"categoria":"Saúde"},{"n":2,"categoria":"Categoria Inventada"},{"n":3,"categoria":"Sem categoria"}]}""");
+
+        var r = await new CategorizeStatementItems(t.Categories, t.Users, chat).ExecuteAsync(u,
+            [new("PAGAMENTO CLINICA SAO JOSE", "Expense"), new("XPTO 123", "Expense"), new("PAGAMENTO DE SEGURO", "Expense")], default);
+
+        Assert.Equal("Saúde", r[0].CategoryName);
+        Assert.Null(r[1].CategoryId);
+        Assert.Null(r[2].CategoryId);
+    }
+
+    [Fact]
+    public async Task Ia_so_e_usada_se_for_local_e_em_lotes_pequenos()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        var remote = new FakeChat(false, "{}");
+
+        await Assert.ThrowsAsync<AiException>(() => new CategorizeStatementItems(t.Categories, t.Users, remote).ExecuteAsync(u, [new("X", "Expense")], default));
+        Assert.Equal(0, remote.Calls); // nada saiu do servidor
+
+        var local = new FakeChat(true, "{}");
+        var many = Enumerable.Range(0, CategorizeStatementItems.MaxItems + 1).Select(i => new CategorizeItem($"D{i}", "Expense")).ToList();
+        await Assert.ThrowsAsync<AiException>(() => new CategorizeStatementItems(t.Categories, t.Users, local).ExecuteAsync(u, many, default));
+    }
+
+    [Fact]
+    public async Task Categoria_definida_pelo_usuario_para_um_pix_vale_nas_proximas_importacoes()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        var leisure = (await t.Categories.ListVisibleAsync(u, default)).First(c => c.Name == "Lazer").Id;
+        await new Contabilidade.Application.Transactions.CreateTransaction(t.Transactions, t.Categories, t.Cards, t.Users, t.Clock)
+            .ExecuteAsync(u, new("expense", "Pix enviado - Maria Souza Lima", 50m, new(2026, 11, 3), "paid", leisure, null, null, null, null), default);
+
+        var r = await new PreviewStatement(t.Transactions, t.Categories, t.Users, new NoPdf(), t.Clock).ExecuteAsync(u, InterCsv, null, default);
+
+        Assert.Equal(leisure, r.Items[0].CategoryId); // a pessoa agora tem categoria
+        Assert.Equal(StatementKind.PersonPix, r.Items[0].Kind);
+    }
+
+    [Fact]
+    public void Pdf_com_datas_completas_trata_data_curta_no_inicio_da_linha_como_parte_da_descricao()
+    {
+        var text = "Período 01/01/2026 até 17/12/2026\n" +
+            "05/01/2026 PAGAMENTO DE TARIFA ADIANT.DEPOSITANTE\n01/06\n-59,90\n" +
+            "06/01/2026 PIX RECEBIDO CLIENTE LTDA 100,00\n";
+
+        var r = BankStatementParser.ParsePdfText(text, 2026);
+
+        Assert.Equal(2, r.Rows.Count);
+        Assert.Equal("PAGAMENTO DE TARIFA ADIANT.DEPOSITANTE 01/06", r.Rows[0].Description);
+        Assert.Equal(59.90m, r.Rows[0].Amount);
+        Assert.Equal(new DateOnly(2026, 1, 5), r.Rows[0].Date);
     }
 }

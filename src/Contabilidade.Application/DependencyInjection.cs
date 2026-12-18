@@ -66,6 +66,7 @@ public static class DependencyInjection
         s.AddScoped<GetNetWorth>();
         s.AddScoped<Contabilidade.Application.Imports.PreviewStatement>();
         s.AddScoped<Contabilidade.Application.Imports.ImportStatement>();
+        s.AddScoped<Contabilidade.Application.Imports.CategorizeStatementItems>();
         s.AddScoped<ListGoals>();
         s.AddScoped<CreateGoal>();
         s.AddScoped<UpdateGoal>();
