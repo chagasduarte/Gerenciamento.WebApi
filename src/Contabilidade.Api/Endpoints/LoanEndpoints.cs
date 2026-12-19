@@ -21,6 +21,9 @@ public static class LoanEndpoints
             Run(p, async id => Results.Created("/api/loans",
                 await useCase.ExecuteAsync(id, new(b.Institution, b.Principal, b.MonthlyRate, b.Installments, b.InstallmentAmount, b.FirstDueDate), ct))));
 
+        g.MapDelete("/{loanId:guid}", (Guid loanId, ClaimsPrincipal p, DeleteLoan useCase, CancellationToken ct) =>
+            Run(p, async id => { await useCase.ExecuteAsync(id, loanId, ct); return Results.NoContent(); }));
+
         g.MapPost("/{loanId:guid}/installments/{installmentId:guid}/pay",
             (Guid loanId, Guid installmentId, PayInstallmentRequest b, ClaimsPrincipal p, PayLoanInstallment useCase, CancellationToken ct) =>
                 Run(p, async id => Results.Ok(await useCase.ExecuteAsync(id, loanId, installmentId,

@@ -5,6 +5,8 @@ namespace Contabilidade.Infrastructure.Persistence;
 
 public sealed class LoanRepository(AppDbContext db) : ILoanRepository
 {
+    public void Remove(Loan loan) => db.Loans.Remove(loan);
+
     public async Task<List<Loan>> ListAsync(Guid userId, CancellationToken ct) =>
         (await db.Loans.AsNoTracking().Where(l => l.UserId == userId).ToListAsync(ct))
             // SQLite não ordena DateOnly/DateTime de forma confiável em SQL; ordena em memória.

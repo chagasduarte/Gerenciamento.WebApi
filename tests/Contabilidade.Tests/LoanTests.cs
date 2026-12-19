@@ -182,4 +182,26 @@ public class LoanTests
         // A importação não cria lançamentos: os das parcelas pagas já vêm na importação de lançamentos.
         Assert.Empty(await t.Transactions.ListMonthAsync(u.Id, 2026, 4, default));
     }
+
+    [Fact]
+    public async Task Excluir_remove_contrato_parcelas_e_pagamentos_mas_mantem_a_despesa_ja_lancada()
+    {
+        using var t = new TestDb();
+        var a = await t.AddRegisteredUserAsync("a@example.com", "11144477735");
+        var b = await t.AddRegisteredUserAsync("b@example.com", "52998224725");
+        var loan = await Create(t).ExecuteAsync(a.Id, Contract(), default);
+        await Pay(t).ExecuteAsync(a.Id, loan.Loan.Id, loan.Installments[0].Id, new(0, 0, "PIX", null), default);
+        var delete = new DeleteLoan(t.Loans, t.Users);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => delete.ExecuteAsync(b.Id, loan.Loan.Id, default));
+        Assert.Single(await t.Loans.ListAsync(a.Id, default)); // o de outro usuário não apaga
+
+        await delete.ExecuteAsync(a.Id, loan.Loan.Id, default);
+
+        Assert.Empty(await t.Loans.ListAsync(a.Id, default));
+        await Assert.ThrowsAsync<NotFoundException>(() => new GetLoan(t.Loans, t.Users).ExecuteAsync(a.Id, loan.Loan.Id, default));
+        await Assert.ThrowsAsync<NotFoundException>(() => delete.ExecuteAsync(a.Id, loan.Loan.Id, default));
+        var kept = await t.Transactions.ListRangeAsync(a.Id, new(2026, 1, 1), new(2028, 1, 1), default);
+        Assert.Contains(kept, x => x.Description.StartsWith("Parcela Empréstimo #1"));
+    }
 }

@@ -84,3 +84,18 @@ public sealed class PayLoanInstallment(ILoanRepository loans, ITransactionReposi
         return LoanMapper.ToDetail(loan);
     }
 }
+
+/// <summary>
+/// Exclui o contrato com suas parcelas e o histórico de pagamentos. As despesas já lançadas ao pagar parcelas ficam em
+/// Lançamentos: o dinheiro de fato saiu, então elas não são apagadas junto.
+/// </summary>
+public sealed class DeleteLoan(ILoanRepository loans, IUserRepository users)
+{
+    public async Task ExecuteAsync(Guid userId, Guid id, CancellationToken ct)
+    {
+        await UserGuard.EnsureRegisteredAsync(users, userId, ct);
+        var loan = await loans.GetAsync(id, userId, ct) ?? throw new NotFoundException("Empréstimo não encontrado.");
+        loans.Remove(loan);
+        await loans.SaveChangesAsync(ct);
+    }
+}

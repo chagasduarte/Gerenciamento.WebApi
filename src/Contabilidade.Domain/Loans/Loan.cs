@@ -204,5 +204,6 @@ public interface ILoanRepository
     /// <summary>Ids antigos dos contratos já importados.</summary>
     Task<HashSet<Guid>> ImportedLegacyIdsAsync(Guid userId, CancellationToken ct);
     Task AddAsync(Loan loan, CancellationToken ct);
+    void Remove(Loan loan);
     Task SaveChangesAsync(CancellationToken ct);
 }

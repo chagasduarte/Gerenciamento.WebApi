@@ -55,6 +55,7 @@ public static class DependencyInjection
         s.AddScoped<GetLoan>();
         s.AddScoped<CreateLoan>();
         s.AddScoped<PayLoanInstallment>();
+        s.AddScoped<DeleteLoan>();
         s.AddScoped<ListAccounts>();
         s.AddScoped<CreateAccount>();
         s.AddScoped<UpdateAccount>();
