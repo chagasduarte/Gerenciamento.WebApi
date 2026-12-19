@@ -10,7 +10,8 @@ namespace Contabilidade.Application.Loans;
 public sealed record LoanDto(Guid Id, string Institution, decimal Principal, decimal MonthlyRate, string Status, DateOnly ContractedAt);
 
 public sealed record LoanInstallmentDto(
-    Guid Id, int Number, DateOnly DueDate, decimal Amount, decimal Principal, decimal Interest, string Status);
+    Guid Id, int Number, DateOnly DueDate, decimal Amount, decimal Principal, decimal Interest, string Status,
+    DateOnly? PaidAt = null, decimal? AmountPaid = null);
 
 /// <param name="TotalPaid">Desembolso acumulado.</param>
 /// <param name="TotalDiscounts">Economia obtida com antecipações.</param>
@@ -27,10 +28,15 @@ internal static class LoanMapper
 {
     public static LoanDto ToDto(Loan l) => new(l.Id, l.Institution, l.Principal, l.MonthlyRate, l.Status.ToString(), l.ContractedAt);
 
-    public static LoanDetailDto ToDetail(Loan l) => new(ToDto(l), l.TotalPaid, l.TotalDiscounts, l.RemainingBalance,
-        l.Installments.OrderBy(i => i.Number)
-            .Select(i => new LoanInstallmentDto(i.Id, i.Number, i.DueDate, i.OriginalAmount, i.PrincipalComponent, i.InterestComponent, i.Status.ToString()))
-            .ToList());
+    public static LoanDetailDto ToDetail(Loan l)
+    {
+        var payments = l.Payments.GroupBy(p => p.InstallmentId).ToDictionary(g => g.Key, g => g.Last());
+        return new(ToDto(l), l.TotalPaid, l.TotalDiscounts, l.RemainingBalance,
+            l.Installments.OrderBy(i => i.Number)
+                .Select(i => new LoanInstallmentDto(i.Id, i.Number, i.DueDate, i.OriginalAmount, i.PrincipalComponent, i.InterestComponent, i.Status.ToString(),
+                    payments.TryGetValue(i.Id, out var p) ? p.PaymentDate : null, payments.TryGetValue(i.Id, out var q) ? q.AmountPaid : null))
+                .ToList());
+    }
 }
 
 public sealed class ListLoans(ILoanRepository loans, IUserRepository users)
@@ -71,7 +77,10 @@ public sealed class PayLoanInstallment(ILoanRepository loans, ITransactionReposi
     {
         await UserGuard.EnsureRegisteredAsync(users, userId, ct);
         var loan = await loans.GetAsync(loanId, userId, ct) ?? throw new NotFoundException("Empréstimo não encontrado.");
-        var date = cmd.PaymentDate ?? DateOnly.FromDateTime(clock.UtcNow);
+        var today = DateOnly.FromDateTime(clock.UtcNow);
+        var date = cmd.PaymentDate ?? today;
+        if (date > today) throw new DomainException("A data do pagamento não pode ser futura.");
+        if (date.Year < 2000) throw new DomainException("Data do pagamento inválida.");
         var number = loan.Installments.FirstOrDefault(i => i.Id == installmentId)?.Number;
         var payment = loan.Pay(installmentId, cmd.Discount, cmd.Penalty, cmd.Method, date);
 

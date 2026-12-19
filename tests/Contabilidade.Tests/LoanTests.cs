@@ -204,4 +204,35 @@ public class LoanTests
         var kept = await t.Transactions.ListRangeAsync(a.Id, new(2026, 1, 1), new(2028, 1, 1), default);
         Assert.Contains(kept, x => x.Description.StartsWith("Parcela Empréstimo #1"));
     }
+
+    [Fact]
+    public async Task Pagar_com_data_informada_grava_a_data_no_historico_na_despesa_e_no_cronograma()
+    {
+        using var t = new TestDb();
+        var u = await t.AddRegisteredUserAsync();
+        var loan = await Create(t).ExecuteAsync(u.Id, Contract(), default);
+        var date = new DateOnly(2026, 12, 3);
+
+        var after = await Pay(t).ExecuteAsync(u.Id, loan.Loan.Id, loan.Installments[0].Id, new(0, 0, "PIX", date), default);
+
+        var paid = after.Installments[0];
+        Assert.Equal(("Paid", (DateOnly?)date, (decimal?)400m), (paid.Status, paid.PaidAt, paid.AmountPaid));
+        Assert.Null(after.Installments[1].PaidAt);
+        var expense = (await t.Transactions.ListRangeAsync(u.Id, new(2026, 1, 1), new(2028, 1, 1), default)).Single(x => x.Description.StartsWith("Parcela Empréstimo #1"));
+        Assert.Equal(date, expense.Date);
+    }
+
+    [Fact]
+    public async Task Data_de_pagamento_futura_e_recusada_e_sem_data_vale_hoje()
+    {
+        using var t = new TestDb();
+        var u = await t.AddRegisteredUserAsync();
+        var loan = await Create(t).ExecuteAsync(u.Id, Contract(), default); // hoje nos testes: 2026-12-15
+
+        await Assert.ThrowsAsync<DomainException>(() =>
+            Pay(t).ExecuteAsync(u.Id, loan.Loan.Id, loan.Installments[0].Id, new(0, 0, "PIX", new DateOnly(2026, 12, 16)), default));
+        var after = await Pay(t).ExecuteAsync(u.Id, loan.Loan.Id, loan.Installments[0].Id, new(0, 0, "PIX", null), default);
+
+        Assert.Equal(new DateOnly(2026, 12, 15), after.Installments[0].PaidAt);
+    }
 }
