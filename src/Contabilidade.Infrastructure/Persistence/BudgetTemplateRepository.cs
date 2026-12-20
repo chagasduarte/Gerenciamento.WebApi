@@ -8,6 +8,9 @@ public sealed class BudgetTemplateRepository(AppDbContext db) : IBudgetTemplateR
     public Task<List<BudgetTemplateItem>> ListAsync(Guid userId, CancellationToken ct) =>
         db.BudgetTemplateItems.AsNoTracking().Where(i => i.UserId == userId).ToListAsync(ct);
 
+    public Task<List<BudgetTemplateItem>> ListForUpdateAsync(Guid userId, CancellationToken ct) =>
+        db.BudgetTemplateItems.Where(i => i.UserId == userId).ToListAsync(ct);
+
     public Task<BudgetTemplateItem?> GetAsync(Guid id, Guid userId, CancellationToken ct) =>
         db.BudgetTemplateItems.FirstOrDefaultAsync(i => i.Id == id && i.UserId == userId, ct);
 

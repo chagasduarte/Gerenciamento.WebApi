@@ -41,6 +41,8 @@ public sealed class BudgetTemplateItem : Entity<Guid>, IAggregateRoot
 public interface IBudgetTemplateRepository
 {
     Task<List<BudgetTemplateItem>> ListAsync(Guid userId, CancellationToken ct);
+    /// <summary>Itens rastreados pelo contexto (para remover/alterar em lote).</summary>
+    Task<List<BudgetTemplateItem>> ListForUpdateAsync(Guid userId, CancellationToken ct);
     Task<BudgetTemplateItem?> GetAsync(Guid id, Guid userId, CancellationToken ct);
     Task<bool> ExistsAsync(Guid userId, Guid categoryId, Guid? subcategoryId, CancellationToken ct);
     Task AddAsync(BudgetTemplateItem item, CancellationToken ct);

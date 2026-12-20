@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Contabilidade.Application.Ai;
 using Contabilidade.Application.Auth;
 using Contabilidade.Application.Budgets;
 using Contabilidade.Domain.Common;
@@ -35,6 +36,14 @@ public static class BudgetEndpoints
         g.MapDelete("/template/{itemId:guid}", (Guid itemId, ClaimsPrincipal p, DeleteTemplateItem useCase, CancellationToken ct) =>
             Run(p, async id => { await useCase.ExecuteAsync(id, itemId, ct); return Results.NoContent(); }));
 
+        // IA: só sugere (nada é gravado). O usuário revisa e confirma em PUT /template/expenses.
+        g.MapPost("/ai-plan", (AiPlanRequest body, ClaimsPrincipal p, SuggestBudgetPlan useCase, CancellationToken ct) =>
+            Run(p, async id => Results.Ok(await useCase.ExecuteAsync(id, body.Income, ct))));
+
+        g.MapPut("/template/expenses", (ReplaceTemplateRequest body, ClaimsPrincipal p, ReplaceExpenseTemplate useCase, CancellationToken ct) =>
+            Run(p, async id => Results.Ok(await useCase.ExecuteAsync(id,
+                (body.Lines ?? []).Select(l => new TemplateLineCommand(l.CategoryId, l.Amount)).ToList(), ct))));
+
         g.MapPost("/template/from-month", (ApplyTemplateRequest body, ClaimsPrincipal p, SaveMonthAsBudgetTemplate useCase, CancellationToken ct) =>
             Run(p, async id => Results.Ok(await useCase.ExecuteAsync(id, body.Year, body.Month, ct))));
 
@@ -54,6 +63,7 @@ public static class BudgetEndpoints
         if (!Guid.TryParse(sub, out var userId)) return Results.Unauthorized();
         try { return await action(userId); }
         catch (AuthException) { return Results.Unauthorized(); }
+        catch (AiException ex) { return Results.Json(new { error = ex.Message, code = ex.Code }, statusCode: ex.Status); }
         catch (AlreadyExistsException ex) { return Results.Json(new { error = ex.Message }, statusCode: StatusCodes.Status409Conflict); }
         catch (NotFoundException ex) { return Results.NotFound(new { error = ex.Message }); }
         catch (DomainException ex) { return Results.BadRequest(new { error = ex.Message }); }
@@ -61,6 +71,9 @@ public static class BudgetEndpoints
 }
 
 public sealed record CreateBudgetRequest(Guid CategoryId, Guid? SubcategoryId, decimal Amount, int Year, int Month);
+public sealed record AiPlanRequest(decimal Income);
+public sealed record TemplateLineRequest(Guid CategoryId, decimal Amount);
+public sealed record ReplaceTemplateRequest(List<TemplateLineRequest>? Lines);
 public sealed record ApplyTemplateRequest(int Year, int Month);
 public sealed record SaveTemplateItemRequest(Guid CategoryId, Guid? SubcategoryId, decimal Amount);
 public sealed record UpdateBudgetRequest(decimal Amount);

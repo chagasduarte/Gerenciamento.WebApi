@@ -126,19 +126,10 @@ public sealed class SaveMonthAsBudgetTemplate(
         var lines = await budgets.ListMonthAllAsync(userId, source, ct);
         if (lines.Count == 0) return new SaveTemplateResult(0);
 
-        foreach (var old in await TrackedAsync(userId, ct)) template.Remove(old);
+        foreach (var old in await template.ListForUpdateAsync(userId, ct)) template.Remove(old);
         foreach (var b in lines)
             await template.AddAsync(BudgetTemplateItem.Create(userId, b.CategoryId, b.SubcategoryId, b.Type, b.Amount, clock.UtcNow), ct);
         await template.SaveChangesAsync(ct);
         return new SaveTemplateResult(lines.Count);
-    }
-
-    private async Task<List<BudgetTemplateItem>> TrackedAsync(Guid userId, CancellationToken ct)
-    {
-        var ids = (await template.ListAsync(userId, ct)).Select(i => i.Id).ToList();
-        var tracked = new List<BudgetTemplateItem>();
-        foreach (var id in ids)
-            if (await template.GetAsync(id, userId, ct) is { } item) tracked.Add(item);
-        return tracked;
     }
 }

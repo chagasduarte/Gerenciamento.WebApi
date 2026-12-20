@@ -55,6 +55,8 @@ public static class DependencyInjection
         s.AddScoped<DeleteTemplateItem>();
         s.AddScoped<ApplyBudgetTemplate>();
         s.AddScoped<SaveMonthAsBudgetTemplate>();
+        s.AddScoped<SuggestBudgetPlan>();
+        s.AddScoped<ReplaceExpenseTemplate>();
         s.AddScoped<UpdateBudget>();
         s.AddScoped<DeleteBudget>();
         s.AddScoped<ListLoans>();
