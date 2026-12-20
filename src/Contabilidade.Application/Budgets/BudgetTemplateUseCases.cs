@@ -18,6 +18,9 @@ public sealed record SaveTemplateItemCommand(Guid CategoryId, Guid? SubcategoryI
 /// <param name="Skipped">Linhas do padrão que o mês já tinha (não são sobrescritas).</param>
 public sealed record ApplyTemplateResult(int Copied, int Skipped);
 
+/// <param name="Saved">Linhas que passaram a compor o padrão (0 = o mês não tinha orçamento e o padrão foi mantido).</param>
+public sealed record SaveTemplateResult(int Saved);
+
 /// <summary>O planejamento padrão do usuário, por tipo (despesas ou receitas).</summary>
 public sealed class GetBudgetTemplate(
     IBudgetTemplateRepository template, ICategoryRepository categories, IUserRepository users)
@@ -105,5 +108,37 @@ public sealed class ApplyBudgetTemplate(
         }
         if (copied > 0) await budgets.SaveChangesAsync(ct);
         return new ApplyTemplateResult(copied, skipped);
+    }
+}
+
+/// <summary>
+/// Define o padrão a partir dos orçamentos de um mês (despesas e receitas), substituindo o padrão atual.
+/// Um mês sem orçamento não faz nada: o padrão existente nunca é esvaziado por engano.
+/// </summary>
+public sealed class SaveMonthAsBudgetTemplate(
+    IBudgetTemplateRepository template, IBudgetRepository budgets, IUserRepository users, IClock clock)
+{
+    public async Task<SaveTemplateResult> ExecuteAsync(Guid userId, int year, int month, CancellationToken ct)
+    {
+        var source = BudgetRules.Month(year, month);
+        await UserGuard.EnsureRegisteredAsync(users, userId, ct);
+
+        var lines = await budgets.ListMonthAllAsync(userId, source, ct);
+        if (lines.Count == 0) return new SaveTemplateResult(0);
+
+        foreach (var old in await TrackedAsync(userId, ct)) template.Remove(old);
+        foreach (var b in lines)
+            await template.AddAsync(BudgetTemplateItem.Create(userId, b.CategoryId, b.SubcategoryId, b.Type, b.Amount, clock.UtcNow), ct);
+        await template.SaveChangesAsync(ct);
+        return new SaveTemplateResult(lines.Count);
+    }
+
+    private async Task<List<BudgetTemplateItem>> TrackedAsync(Guid userId, CancellationToken ct)
+    {
+        var ids = (await template.ListAsync(userId, ct)).Select(i => i.Id).ToList();
+        var tracked = new List<BudgetTemplateItem>();
+        foreach (var id in ids)
+            if (await template.GetAsync(id, userId, ct) is { } item) tracked.Add(item);
+        return tracked;
     }
 }

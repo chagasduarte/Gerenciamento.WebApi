@@ -35,6 +35,9 @@ public static class BudgetEndpoints
         g.MapDelete("/template/{itemId:guid}", (Guid itemId, ClaimsPrincipal p, DeleteTemplateItem useCase, CancellationToken ct) =>
             Run(p, async id => { await useCase.ExecuteAsync(id, itemId, ct); return Results.NoContent(); }));
 
+        g.MapPost("/template/from-month", (ApplyTemplateRequest body, ClaimsPrincipal p, SaveMonthAsBudgetTemplate useCase, CancellationToken ct) =>
+            Run(p, async id => Results.Ok(await useCase.ExecuteAsync(id, body.Year, body.Month, ct))));
+
         g.MapPost("/apply-template", (ApplyTemplateRequest body, ClaimsPrincipal p, ApplyBudgetTemplate useCase, CancellationToken ct) =>
             Run(p, async id => Results.Ok(await useCase.ExecuteAsync(id, body.Year, body.Month, ct))));
 

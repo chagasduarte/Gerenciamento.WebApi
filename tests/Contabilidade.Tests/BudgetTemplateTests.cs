@@ -128,4 +128,41 @@ public class BudgetTemplateTests
         var u = await t.AddRegisteredUserAsync();
         Assert.Equal(new ApplyTemplateResult(0, 0), await Apply(t).ExecuteAsync(u.Id, 2026, 12, default));
     }
+
+    private static SaveMonthAsBudgetTemplate SaveFrom(TestDb t) => new(t.BudgetTemplate, t.Budgets, t.Users, t.Clock);
+
+    [Fact]
+    public async Task Salvar_mes_como_padrao_substitui_o_padrao_atual_pelo_mes()
+    {
+        using var t = new TestDb();
+        var u = await t.AddRegisteredUserAsync();
+        var (food, market, salary) = await CatsAsync(t, u.Id);
+        await Add(t).ExecuteAsync(u.Id, new(food.Id, null, 100m), default); // padrão antigo
+        await CreateMonth(t).ExecuteAsync(u.Id, new(food.Id, null, 500m, 2026, 11), default);
+        await CreateMonth(t).ExecuteAsync(u.Id, new(food.Id, market.Id, 300m, 2026, 11), default);
+        await CreateMonth(t).ExecuteAsync(u.Id, new(salary.Id, null, 4000m, 2026, 11), default);
+
+        Assert.Equal(new SaveTemplateResult(3), await SaveFrom(t).ExecuteAsync(u.Id, 2026, 11, default));
+
+        Assert.Equal(800m, (await Get(t).ExecuteAsync(u.Id, "expense", default)).Total);
+        Assert.Equal(4000m, (await Get(t).ExecuteAsync(u.Id, "income", default)).Total);
+        // E aplicar o padrão em outro mês reproduz novembro.
+        await Apply(t).ExecuteAsync(u.Id, 2026, 12, default);
+        Assert.Equal(800m, (await Summary(t).ExecuteAsync(u.Id, 2026, 12, "expense", default)).Totals.Planned);
+        // Repetir não duplica as linhas do padrão.
+        await SaveFrom(t).ExecuteAsync(u.Id, 2026, 11, default);
+        Assert.Equal(800m, (await Get(t).ExecuteAsync(u.Id, "expense", default)).Total);
+    }
+
+    [Fact]
+    public async Task Salvar_mes_sem_orcamento_como_padrao_mantem_o_padrao_existente()
+    {
+        using var t = new TestDb();
+        var u = await t.AddRegisteredUserAsync();
+        var (food, _, _) = await CatsAsync(t, u.Id);
+        await Add(t).ExecuteAsync(u.Id, new(food.Id, null, 500m), default);
+
+        Assert.Equal(new SaveTemplateResult(0), await SaveFrom(t).ExecuteAsync(u.Id, 2026, 11, default));
+        Assert.Equal(500m, (await Get(t).ExecuteAsync(u.Id, "expense", default)).Total);
+    }
 }
