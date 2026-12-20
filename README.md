@@ -28,7 +28,7 @@ Crie um OAuth App no GitHub com callback `<SITE_URL>/api/auth/callback/github`
 Para o Google, adicione também o URI `<SITE_URL>/api/auth/callback/google` (o Google exige https ou localhost; IP de rede local com http não é aceito, então use um domínio https).
 
 ## Banco de dados
-- Produção: serviço `mysql` no compose, volume `mysql_data`. Backup: `docker exec gerenciamento-mysql mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction contabilidade > backup.sql`.
+- Produção: serviço `mysql` no compose, volume `mysql_data`. Backup diário automático: `deploy/backup-mysql.sh` (cron 05:30 UTC; 14 diários + 12 semanais em `~/backups/mysql`, validado a cada execução). Restaurar: ver o cabeçalho do script.
 - Testes: `dotnet test` usa SQLite em memória (rápido). Com `TEST_MYSQL="Server=localhost;Port=3306;User=root;Password=root"` a mesma suíte roda
   contra o MySQL real, um banco novo por teste, com as migrações reais (o CI roda os dois).
 - Vindo do SQLite (versão antiga): `dotnet Contabilidade.Api.dll migrate-from-sqlite <banco.db> [--dry-run]` copia tudo para um MySQL vazio,
