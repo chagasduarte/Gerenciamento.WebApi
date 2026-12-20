@@ -57,6 +57,9 @@ app.UseForwardedHeaders();
 using (var scope = app.Services.CreateScope())
     await scope.ServiceProvider.GetRequiredService<AppDbContext>().MigrateAsync();
 
+if (args.Length > 0 && args[0] == MigrateFromSqliteCommand.Name)
+    return await MigrateFromSqliteCommand.RunAsync(app.Services, args[1..]);
+
 if (args.Length > 0 && args[0] == LegacyImportCommand.Name)
     return await LegacyImportCommand.RunAsync(app.Services, args[1..]);
 

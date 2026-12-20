@@ -26,8 +26,11 @@ public static class DependencyInjection
         s.Configure<GitHubOAuthOptions>(config.GetSection(GitHubOAuthOptions.Section));
         s.Configure<GoogleOAuthOptions>(config.GetSection(GoogleOAuthOptions.Section));
 
-        s.AddDbContext<AppDbContext>(o =>
-            o.UseSqlite(config.GetConnectionString("Default") ?? "Data Source=contabilidade.db"));
+        var connection = config.GetConnectionString("Default");
+        if (string.IsNullOrWhiteSpace(connection))
+            throw new InvalidOperationException(
+                "Configure ConnectionStrings:Default com a conexão MySQL (ex.: Server=localhost;Port=3306;Database=contabilidade;User=contabilidade;Password=...).");
+        s.AddDbContext<AppDbContext>(o => o.UseMySQL(connection));
         s.AddScoped<IUserRepository, UserRepository>();
         s.AddScoped<ICardRepository, CardRepository>();
         s.AddScoped<ICategoryRepository, CategoryRepository>();

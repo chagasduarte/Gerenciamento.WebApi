@@ -6,10 +6,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Contabilidade.Tests;
 
-/// <summary>SQLite em memória com as migrações reais aplicadas.</summary>
+/// <summary>
+/// Banco dos testes. Por padrão SQLite em memória (rápido, esquema criado do modelo). Com a variável TEST_MYSQL
+/// (ex.: "Server=localhost;Port=33306;User=root;Password=...") cada teste usa um banco MySQL novo com as migrações reais.
+/// </summary>
 public sealed class TestDb : IDisposable
 {
-    private readonly SqliteConnection _conn = new("DataSource=:memory:");
+    public static string? MySqlServer => Environment.GetEnvironmentVariable("TEST_MYSQL") is { Length: > 0 } v ? v : null;
+
+    private readonly SqliteConnection? _conn;
+    private readonly bool _mysql;
     public AppDbContext Db { get; }
     public UserRepository Users { get; }
     public CardRepository Cards { get; }
@@ -24,11 +30,22 @@ public sealed class TestDb : IDisposable
     public TransactionRepository Transactions { get; }
     public FixedClock Clock { get; } = new();
 
-    public TestDb()
+    public TestDb(bool forceSqlite = false)
     {
-        _conn.Open();
-        Db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_conn).Options);
-        Db.Database.Migrate();
+        if (MySqlServer is { } server && !forceSqlite)
+        {
+            _mysql = true;
+            Db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+                .UseMySQL($"{server};Database=t_{Guid.NewGuid():N}").Options);
+            Db.Database.Migrate();
+        }
+        else
+        {
+            _conn = new SqliteConnection("DataSource=:memory:");
+            _conn.Open();
+            Db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_conn).Options);
+            Db.Database.EnsureCreated();
+        }
         Users = new UserRepository(Db);
         Cards = new CardRepository(Db);
         Categories = new CategoryRepository(Db);
@@ -52,7 +69,12 @@ public sealed class TestDb : IDisposable
         return user;
     }
 
-    public void Dispose() { Db.Dispose(); _conn.Dispose(); }
+    public void Dispose()
+    {
+        if (_mysql) Db.Database.EnsureDeleted();
+        Db.Dispose();
+        _conn?.Dispose();
+    }
 }
 
 public sealed class FixedClock : IClock

@@ -3,6 +3,12 @@
 Camadas: `Domain` ← `Application` ← `Infrastructure` ← `Api`.
 
 ## Configuração
+O banco é MySQL 8.4. Para desenvolver, suba um local:
+```
+docker run -d --name contab-mysql -p 3306:3306 -e MYSQL_ROOT_PASSWORD=root \
+  -e MYSQL_DATABASE=contabilidade -e MYSQL_USER=contabilidade -e MYSQL_PASSWORD=contabilidade mysql:8.4
+```
+(a connection string padrão do `appsettings.json` já aponta para ele; as migrações rodam na subida da API).
 ```
 cd src/Contabilidade.Api
 dotnet user-secrets set "OAuth:GitHub:ClientId" "<id>"
@@ -20,3 +26,10 @@ Veja `deploy/`. O CI publica as imagens no GHCR; o Watchtower do servidor (`--la
 Crie um OAuth App no GitHub com callback `<SITE_URL>/api/auth/callback/github`
 (ex.: `http://192.168.0.4:8080/api/auth/callback/github`; o GitHub aceita http e IP).
 Para o Google, adicione também o URI `<SITE_URL>/api/auth/callback/google` (o Google exige https ou localhost; IP de rede local com http não é aceito, então use um domínio https).
+
+## Banco de dados
+- Produção: serviço `mysql` no compose, volume `mysql_data`. Backup: `docker exec gerenciamento-mysql mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction contabilidade > backup.sql`.
+- Testes: `dotnet test` usa SQLite em memória (rápido). Com `TEST_MYSQL="Server=localhost;Port=3306;User=root;Password=root"` a mesma suíte roda
+  contra o MySQL real, um banco novo por teste, com as migrações reais (o CI roda os dois).
+- Vindo do SQLite (versão antiga): `dotnet Contabilidade.Api.dll migrate-from-sqlite <banco.db> [--dry-run]` copia tudo para um MySQL vazio,
+  em uma transação, e confere as contagens. `--dry-run` ensaia e desfaz.

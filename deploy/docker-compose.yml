@@ -1,5 +1,5 @@
 # Stack de produção (servidor pessoal, rede local). Uso em ~/apps/contabilidade:
-#   .env com JWT_KEY, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, SITE_URL (e PORT opcional)
+#   .env com JWT_KEY, MYSQL_ROOT_PASSWORD, MYSQL_PASSWORD, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, SITE_URL (e PORT opcional)
 #   docker compose up -d
 # O Watchtower que já roda no servidor (--label-enable) atualiza as imagens pelas labels.
 services:
@@ -13,11 +13,34 @@ services:
     labels: ["com.centurylinklabs.watchtower.enable=true"]
     depends_on: [api]
 
+  # Banco de dados. Sem label do Watchtower: o MySQL só muda de versão de propósito (backup antes).
+  mysql:
+    image: mysql:8.4
+    container_name: gerenciamento-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?defina MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: contabilidade
+      MYSQL_USER: contabilidade
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?defina MYSQL_PASSWORD}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci"]
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
   api:
     image: ghcr.io/chagasduarte/gerenciamento.webapi:latest
     container_name: gerenciamento-api
     restart: unless-stopped
+    depends_on:
+      mysql: { condition: service_healthy }
     environment:
+      ConnectionStrings__Default: "Server=mysql;Port=3306;Database=contabilidade;User=contabilidade;Password=${MYSQL_PASSWORD}"
       Jwt__Key: ${JWT_KEY:?defina JWT_KEY}
       OAuth__GitHub__ClientId: ${GITHUB_CLIENT_ID:?defina GITHUB_CLIENT_ID}
       OAuth__GitHub__ClientSecret: ${GITHUB_CLIENT_SECRET:?defina GITHUB_CLIENT_SECRET}
@@ -26,9 +49,7 @@ services:
       OAuth__Google__ClientSecret: ${GOOGLE_CLIENT_SECRET:-}
       OAuth__Google__RedirectUri: ${SITE_URL}/api/auth/callback/google
       Frontend__Url: ${SITE_URL}
-    volumes:
-      - api_data:/data
     labels: ["com.centurylinklabs.watchtower.enable=true"]
 
 volumes:
-  api_data:
+  mysql_data:

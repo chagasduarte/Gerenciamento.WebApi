@@ -11,10 +11,7 @@ RUN dotnet publish src/Contabilidade.Api -c Release -o /app --no-restore
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
 COPY --from=build /app .
-RUN mkdir /data && chown $APP_UID /data
-VOLUME /data
-ENV ASPNETCORE_URLS=http://+:8080 \
-    ConnectionStrings__Default="Data Source=/data/contabilidade.db"
+ENV ASPNETCORE_URLS=http://+:8080
 USER $APP_UID
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "Contabilidade.Api.dll"]

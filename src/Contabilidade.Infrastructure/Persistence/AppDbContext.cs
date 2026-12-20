@@ -27,6 +27,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Investment> Investments => Set<Investment>();
     public DbSet<ImportJob> ImportJobs => Set<ImportJob>();
 
+    // O provedor MySQL devolve DateTime nas colunas `date`, e o EF não converte isso para DateOnly sozinho.
+    protected override void ConfigureConventions(ModelConfigurationBuilder builder) =>
+        builder.Properties<DateOnly>().HaveConversion<DateOnlyConverter>().HaveColumnType("date");
+
+    private sealed class DateOnlyConverter() : Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<DateOnly, DateTime>(
+        d => d.ToDateTime(TimeOnly.MinValue), d => DateOnly.FromDateTime(d));
+
     protected override void OnModelCreating(ModelBuilder b)
     {
         b.Entity<Card>(e =>
