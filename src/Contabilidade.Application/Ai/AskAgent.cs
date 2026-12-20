@@ -102,7 +102,8 @@ public sealed class AskAgent(
                 {
                     var s = await summary.ExecuteAsync(userId, year, month, today, ct);
                     return Json(new { ano = year, mes = month, saldoAtual = s.CurrentBalance, receitas = s.MonthIncome, receitasPendentes = s.PendingIncome,
-                        despesas = s.MonthExpenses, despesasPendentes = s.PendingExpenses, saldoProjetado = s.ProjectedBalance });
+                        despesas = s.MonthExpenses, despesasPendentes = s.PendingExpenses, saldoProjetado = s.ProjectedBalance,
+                        sobraDoMes = s.MonthIncome - s.MonthExpenses, sobraDeMesesAnteriores = s.PreviousSurplus });
                 }
                 case "listar_lancamentos":
                 {

@@ -92,6 +92,33 @@ public class DashboardTests
     }
 
     [Fact]
+    public async Task Sobra_de_meses_anteriores_soma_as_sobras_de_todos_os_meses_antes_do_escolhido_de_qualquer_ano()
+    {
+        using var t = new TestDb();
+        var u = await t.AddRegisteredUserAsync();
+        var card = Contabilidade.Domain.Cards.Card.Create(u.Id, "Inter", 1000, 1, 7, DateTime.UtcNow);
+        await t.Cards.AddAsync(card, default);
+        await Save(t,
+            Tx(u.Id, TransactionType.Income, 100, "2026-12-10"),                                   // ano anterior também conta
+            Tx(u.Id, TransactionType.Income, 1000, "2027-01-05"),
+            Tx(u.Id, TransactionType.Expense, 400, "2027-01-20"),                                  // sobra de jan: +600
+            Tx(u.Id, TransactionType.Income, 500, "2027-02-05"),
+            Tx(u.Id, TransactionType.Expense, 500, "2027-02-10", TransactionStatus.Pending),       // pendente conta: fev = 0
+            Tx(u.Id, TransactionType.Expense, 80, "2027-02-20", cardId: card.Id, payment: "2027-03-07"), // cartão: entra em março
+            Tx(u.Id, TransactionType.Income, 2000, "2027-03-05"),                                  // mês escolhido: não entra
+            Tx(u.Id, TransactionType.Expense, 50, "2027-04-05"));                                  // mês seguinte: não entra
+        var useCase = new GetMonthSummary(t.Transactions, t.Users, t.Categories, new Contabilidade.Application.Transactions.RecurrenceWindow(t.Transactions, t.Clock));
+
+        var jan = await useCase.ExecuteAsync(u.Id, 2027, 1, new DateOnly(2027, 2, 10), default);
+        var mar = await useCase.ExecuteAsync(u.Id, 2027, 3, new DateOnly(2027, 2, 10), default);
+
+        Assert.Equal(100, jan.PreviousSurplus);   // só dez/2026
+        Assert.Equal(700, mar.PreviousSurplus);   // 100 (dez) + 600 (jan) + 0 (fev)
+        Assert.Equal(2000, mar.MonthIncome);
+        Assert.Equal(80, mar.MonthExpenses);      // despesa do cartão pela fatura de março
+    }
+
+    [Fact]
     public async Task Resumo_marca_origem_cartao_e_rejeita_mes_invalido()
     {
         using var t = new TestDb();

@@ -47,10 +47,11 @@ public sealed record ExpenseItemDto(Guid Id, string Description, decimal Amount,
 
 /// <param name="CurrentBalance">Saldo liquidado (pagos) até o fim do mês corrente.</param>
 /// <param name="ProjectedBalance">Saldo atual + entradas pendentes − saídas pendentes do mês escolhido.</param>
+/// <param name="PreviousSurplus">Soma das sobras (entradas − saídas, pagas ou não, cartão incluído) de todos os meses anteriores ao escolhido, de todos os anos.</param>
 public sealed record MonthSummaryDto(
     decimal CurrentBalance, decimal MonthIncome, decimal PendingIncome,
     decimal MonthExpenses, decimal PendingExpenses, decimal ProjectedBalance,
-    IReadOnlyList<ExpenseItemDto> Expenses);
+    IReadOnlyList<ExpenseItemDto> Expenses, decimal PreviousSurplus = 0);
 
 /// <summary>Resumo de um mês: receitas, despesas, pendências, saldo projetado e a lista de despesas.</summary>
 public sealed class GetMonthSummary(
@@ -94,7 +95,11 @@ public sealed class GetMonthSummary(
                 t.InstallmentNumber, t.InstallmentTotal, LabelOf(t)))
             .ToList();
 
+        // Soma das sobras de todos os meses anteriores (de qualquer ano): tudo o que tem data efetiva antes do dia 1º do mês escolhido.
+        var monthStart = new DateOnly(year, month, 1);
+        var previousSurplus = all.Where(t => t.EffectiveDate < monthStart).Sum(t => t.SignedAmount);
+
         return new MonthSummaryDto(currentBalance, income, pendingIncome, expenses, pendingExpenses,
-            currentBalance + pendingIncome - pendingExpenses, items);
+            currentBalance + pendingIncome - pendingExpenses, items, previousSurplus);
     }
 }
