@@ -21,7 +21,21 @@ public static class BudgetEndpoints
             Run(p, async id => Results.Created("/api/budgets",
                 await useCase.ExecuteAsync(id, new(body.CategoryId, body.SubcategoryId, body.Amount, body.Year, body.Month), ct))));
 
-        g.MapPost("/copy-previous", (CopyBudgetsRequest body, ClaimsPrincipal p, CopyPreviousMonthBudgets useCase, CancellationToken ct) =>
+        // Planejamento padrão: modelo aplicado a cada mês.
+        g.MapGet("/template", (string? type, ClaimsPrincipal p, GetBudgetTemplate useCase, CancellationToken ct) =>
+            Run(p, async id => Results.Ok(await useCase.ExecuteAsync(id, type, ct))));
+
+        g.MapPost("/template", (SaveTemplateItemRequest body, ClaimsPrincipal p, CreateTemplateItem useCase, CancellationToken ct) =>
+            Run(p, async id => Results.Created("/api/budgets/template",
+                await useCase.ExecuteAsync(id, new(body.CategoryId, body.SubcategoryId, body.Amount), ct))));
+
+        g.MapPut("/template/{itemId:guid}", (Guid itemId, UpdateBudgetRequest body, ClaimsPrincipal p, UpdateTemplateItem useCase, CancellationToken ct) =>
+            Run(p, async id => { await useCase.ExecuteAsync(id, itemId, body.Amount, ct); return Results.NoContent(); }));
+
+        g.MapDelete("/template/{itemId:guid}", (Guid itemId, ClaimsPrincipal p, DeleteTemplateItem useCase, CancellationToken ct) =>
+            Run(p, async id => { await useCase.ExecuteAsync(id, itemId, ct); return Results.NoContent(); }));
+
+        g.MapPost("/apply-template", (ApplyTemplateRequest body, ClaimsPrincipal p, ApplyBudgetTemplate useCase, CancellationToken ct) =>
             Run(p, async id => Results.Ok(await useCase.ExecuteAsync(id, body.Year, body.Month, ct))));
 
         g.MapPut("/{budgetId:guid}", (Guid budgetId, UpdateBudgetRequest body, ClaimsPrincipal p, UpdateBudget useCase, CancellationToken ct) =>
@@ -44,5 +58,6 @@ public static class BudgetEndpoints
 }
 
 public sealed record CreateBudgetRequest(Guid CategoryId, Guid? SubcategoryId, decimal Amount, int Year, int Month);
-public sealed record CopyBudgetsRequest(int Year, int Month);
+public sealed record ApplyTemplateRequest(int Year, int Month);
+public sealed record SaveTemplateItemRequest(Guid CategoryId, Guid? SubcategoryId, decimal Amount);
 public sealed record UpdateBudgetRequest(decimal Amount);

@@ -33,6 +33,7 @@ public static class DependencyInjection
         s.AddScoped<ICategoryRepository, CategoryRepository>();
         s.AddScoped<ITransactionRepository, TransactionRepository>();
         s.AddScoped<IBudgetRepository, BudgetRepository>();
+        s.AddScoped<IBudgetTemplateRepository, BudgetTemplateRepository>();
         s.AddScoped<ILoanRepository, LoanRepository>();
         s.AddScoped<IGoalRepository, GoalRepository>();
         s.AddScoped<IAccountRepository, AccountRepository>();

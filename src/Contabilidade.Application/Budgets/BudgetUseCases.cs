@@ -32,11 +32,30 @@ internal static class BudgetRules
         return new DateOnly(year, month, 1);
     }
 
+    public static async Task<(Category Category, string? SubcategoryName)> ResolveLineAsync(
+        ICategoryRepository categories, Guid userId, Guid categoryId, Guid? subcategoryId, CancellationToken ct)
+    {
+        var category = await categories.GetCategoryAsync(categoryId, ct);
+        if (category is null || (category.UserId is not null && category.UserId != userId))
+            throw new DomainException("Categoria não encontrada.");
+
+        string? subName = null;
+        if (subcategoryId is { } subId)
+        {
+            var sub = await categories.GetSubcategoryAsync(subId, ct);
+            if (sub is null || sub.CategoryId != category.Id || (sub.UserId is not null && sub.UserId != userId))
+                throw new DomainException("Subcategoria não encontrada.");
+            subName = sub.Name;
+        }
+        return (category, subName);
+    }
+
     public static CategoryType ParseType(string? type) =>
         Enum.TryParse<CategoryType>(type, true, out var t) && Enum.IsDefined(t)
             ? t : throw new DomainException("Tipo deve ser despesa ou receita.");
 }
 
+/// <summary>Categoria (e subcategoria opcional) de uma linha de orçamento, validadas como do usuário.</summary>
 /// <summary>Planejado x realizado por categoria no mês. O realizado vem dos lançamentos (cartão conta na fatura).</summary>
 public sealed class GetBudgetSummary(
     IBudgetRepository budgets, ITransactionRepository transactions, ICategoryRepository categories, IUserRepository users)
@@ -83,18 +102,7 @@ public sealed class CreateBudget(
         var month = BudgetRules.Month(cmd.Year, cmd.Month);
         await UserGuard.EnsureRegisteredAsync(users, userId, ct);
 
-        var category = await categories.GetCategoryAsync(cmd.CategoryId, ct);
-        if (category is null || (category.UserId is not null && category.UserId != userId))
-            throw new DomainException("Categoria não encontrada.");
-
-        string? subName = null;
-        if (cmd.SubcategoryId is { } subId)
-        {
-            var sub = await categories.GetSubcategoryAsync(subId, ct);
-            if (sub is null || sub.CategoryId != category.Id || (sub.UserId is not null && sub.UserId != userId))
-                throw new DomainException("Subcategoria não encontrada.");
-            subName = sub.Name;
-        }
+        var (category, subName) = await BudgetRules.ResolveLineAsync(categories, userId, cmd.CategoryId, cmd.SubcategoryId, ct);
 
         if (await budgets.ExistsAsync(userId, month, category.Id, cmd.SubcategoryId, ct))
             throw new AlreadyExistsException("Já existe orçamento para esta categoria neste mês.");
@@ -103,34 +111,6 @@ public sealed class CreateBudget(
         await budgets.AddAsync(budget, ct);
         await budgets.SaveChangesAsync(ct);
         return new BudgetLineDto(budget.Id, budget.SubcategoryId, subName, budget.Amount);
-    }
-}
-
-/// <param name="Copied">Linhas criadas no mês de destino.</param>
-/// <param name="Skipped">Linhas do mês anterior que já existiam no destino (não são sobrescritas).</param>
-public sealed record CopyBudgetsResult(int Copied, int Skipped);
-
-/// <summary>Copia os orçamentos (despesas e receitas) do mês anterior para o mês informado, sem sobrescrever o que já existe.</summary>
-public sealed class CopyPreviousMonthBudgets(IBudgetRepository budgets, IUserRepository users, IClock clock)
-{
-    public async Task<CopyBudgetsResult> ExecuteAsync(Guid userId, int year, int month, CancellationToken ct)
-    {
-        var target = BudgetRules.Month(year, month);
-        await UserGuard.EnsureRegisteredAsync(users, userId, ct);
-
-        var source = await budgets.ListMonthAllAsync(userId, target.AddMonths(-1), ct);
-        var existing = (await budgets.ListMonthAllAsync(userId, target, ct))
-            .Select(b => (b.CategoryId, b.SubcategoryId)).ToHashSet();
-
-        int copied = 0, skipped = 0;
-        foreach (var b in source)
-        {
-            if (!existing.Add((b.CategoryId, b.SubcategoryId))) { skipped++; continue; }
-            await budgets.AddAsync(Budget.Create(userId, b.CategoryId, b.SubcategoryId, b.Type, b.Amount, target, null, clock.UtcNow), ct);
-            copied++;
-        }
-        if (copied > 0) await budgets.SaveChangesAsync(ct);
-        return new CopyBudgetsResult(copied, skipped);
     }
 }
 

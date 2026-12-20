@@ -15,6 +15,7 @@ public sealed class TestDb : IDisposable
     public CardRepository Cards { get; }
     public CategoryRepository Categories { get; }
     public BudgetRepository Budgets { get; }
+    public BudgetTemplateRepository BudgetTemplate { get; }
     public LoanRepository Loans { get; }
     public GoalRepository Goals { get; }
     public AccountRepository Accounts { get; }
@@ -32,6 +33,7 @@ public sealed class TestDb : IDisposable
         Cards = new CardRepository(Db);
         Categories = new CategoryRepository(Db);
         Budgets = new BudgetRepository(Db);
+        BudgetTemplate = new BudgetTemplateRepository(Db);
         Loans = new LoanRepository(Db);
         Goals = new GoalRepository(Db);
         Accounts = new AccountRepository(Db);
