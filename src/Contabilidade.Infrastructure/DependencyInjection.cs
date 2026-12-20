@@ -24,6 +24,7 @@ public static class DependencyInjection
     {
         s.Configure<JwtOptions>(config.GetSection(JwtOptions.Section));
         s.Configure<GitHubOAuthOptions>(config.GetSection(GitHubOAuthOptions.Section));
+        s.Configure<GoogleOAuthOptions>(config.GetSection(GoogleOAuthOptions.Section));
 
         s.AddDbContext<AppDbContext>(o =>
             o.UseSqlite(config.GetConnectionString("Default") ?? "Data Source=contabilidade.db"));
@@ -53,7 +54,10 @@ public static class DependencyInjection
 
         s.AddSingleton<IClock, SystemClock>();
         s.AddSingleton<ITokenService, JwtTokenService>();
-        s.AddHttpClient<IOAuthProvider, GitHubOAuthProvider>();
+        s.AddHttpClient<GitHubOAuthProvider>();
+        s.AddHttpClient<GoogleOAuthProvider>();
+        s.AddTransient<IOAuthProvider>(sp => sp.GetRequiredService<GitHubOAuthProvider>());
+        s.AddTransient<IOAuthProvider>(sp => sp.GetRequiredService<GoogleOAuthProvider>());
         s.AddScoped<IOAuthProviderFactory, OAuthProviderFactory>();
         return s;
     }

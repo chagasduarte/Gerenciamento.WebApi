@@ -1,5 +1,5 @@
 # Stack de produção (servidor pessoal, rede local). Uso em ~/apps/contabilidade:
-#   .env com JWT_KEY, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, SITE_URL (e PORT opcional)
+#   .env com JWT_KEY, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, SITE_URL (e PORT opcional)
 #   docker compose up -d
 # O Watchtower que já roda no servidor (--label-enable) atualiza as imagens pelas labels.
 services:
@@ -22,6 +22,9 @@ services:
       OAuth__GitHub__ClientId: ${GITHUB_CLIENT_ID:?defina GITHUB_CLIENT_ID}
       OAuth__GitHub__ClientSecret: ${GITHUB_CLIENT_SECRET:?defina GITHUB_CLIENT_SECRET}
       OAuth__GitHub__RedirectUri: ${SITE_URL:?defina SITE_URL}/api/auth/callback/github
+      OAuth__Google__ClientId: ${GOOGLE_CLIENT_ID:-}
+      OAuth__Google__ClientSecret: ${GOOGLE_CLIENT_SECRET:-}
+      OAuth__Google__RedirectUri: ${SITE_URL}/api/auth/callback/google
       Frontend__Url: ${SITE_URL}
     volumes:
       - api_data:/data

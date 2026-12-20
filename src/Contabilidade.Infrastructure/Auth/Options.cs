@@ -17,3 +17,12 @@ public sealed class GitHubOAuthOptions
     /// <summary>URL registrada no GitHub. Deve apontar para /api/auth/callback/github.</summary>
     public string RedirectUri { get; set; } = "";
 }
+
+public sealed class GoogleOAuthOptions
+{
+    public const string Section = "OAuth:Google";
+    public string ClientId { get; set; } = "";
+    public string ClientSecret { get; set; } = "";
+    /// <summary>URL registrada no Google Cloud. Deve apontar para /api/auth/callback/google.</summary>
+    public string RedirectUri { get; set; } = "";
+}
