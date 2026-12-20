@@ -21,6 +21,9 @@ public static class BudgetEndpoints
             Run(p, async id => Results.Created("/api/budgets",
                 await useCase.ExecuteAsync(id, new(body.CategoryId, body.SubcategoryId, body.Amount, body.Year, body.Month), ct))));
 
+        g.MapPost("/copy-previous", (CopyBudgetsRequest body, ClaimsPrincipal p, CopyPreviousMonthBudgets useCase, CancellationToken ct) =>
+            Run(p, async id => Results.Ok(await useCase.ExecuteAsync(id, body.Year, body.Month, ct))));
+
         g.MapPut("/{budgetId:guid}", (Guid budgetId, UpdateBudgetRequest body, ClaimsPrincipal p, UpdateBudget useCase, CancellationToken ct) =>
             Run(p, async id => { await useCase.ExecuteAsync(id, budgetId, body.Amount, ct); return Results.NoContent(); }));
 
@@ -41,4 +44,5 @@ public static class BudgetEndpoints
 }
 
 public sealed record CreateBudgetRequest(Guid CategoryId, Guid? SubcategoryId, decimal Amount, int Year, int Month);
+public sealed record CopyBudgetsRequest(int Year, int Month);
 public sealed record UpdateBudgetRequest(decimal Amount);

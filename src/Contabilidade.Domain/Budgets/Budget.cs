@@ -48,6 +48,7 @@ public sealed class Budget : Entity<Guid>, IAggregateRoot
 public interface IBudgetRepository
 {
     Task<List<Budget>> ListMonthAsync(Guid userId, DateOnly month, CategoryType type, CancellationToken ct);
+    Task<List<Budget>> ListMonthAllAsync(Guid userId, DateOnly month, CancellationToken ct);
     Task<Budget?> GetAsync(Guid id, Guid userId, CancellationToken ct);
     Task<bool> ExistsAsync(Guid userId, DateOnly month, Guid categoryId, Guid? subcategoryId, CancellationToken ct);
     Task<Dictionary<int, Budget>> ImportedByLegacyIdAsync(Guid userId, CancellationToken ct);

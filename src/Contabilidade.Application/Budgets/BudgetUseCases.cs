@@ -106,6 +106,34 @@ public sealed class CreateBudget(
     }
 }
 
+/// <param name="Copied">Linhas criadas no mês de destino.</param>
+/// <param name="Skipped">Linhas do mês anterior que já existiam no destino (não são sobrescritas).</param>
+public sealed record CopyBudgetsResult(int Copied, int Skipped);
+
+/// <summary>Copia os orçamentos (despesas e receitas) do mês anterior para o mês informado, sem sobrescrever o que já existe.</summary>
+public sealed class CopyPreviousMonthBudgets(IBudgetRepository budgets, IUserRepository users, IClock clock)
+{
+    public async Task<CopyBudgetsResult> ExecuteAsync(Guid userId, int year, int month, CancellationToken ct)
+    {
+        var target = BudgetRules.Month(year, month);
+        await UserGuard.EnsureRegisteredAsync(users, userId, ct);
+
+        var source = await budgets.ListMonthAllAsync(userId, target.AddMonths(-1), ct);
+        var existing = (await budgets.ListMonthAllAsync(userId, target, ct))
+            .Select(b => (b.CategoryId, b.SubcategoryId)).ToHashSet();
+
+        int copied = 0, skipped = 0;
+        foreach (var b in source)
+        {
+            if (!existing.Add((b.CategoryId, b.SubcategoryId))) { skipped++; continue; }
+            await budgets.AddAsync(Budget.Create(userId, b.CategoryId, b.SubcategoryId, b.Type, b.Amount, target, null, clock.UtcNow), ct);
+            copied++;
+        }
+        if (copied > 0) await budgets.SaveChangesAsync(ct);
+        return new CopyBudgetsResult(copied, skipped);
+    }
+}
+
 public sealed class UpdateBudget(IBudgetRepository budgets, IUserRepository users)
 {
     public async Task ExecuteAsync(Guid userId, Guid id, decimal amount, CancellationToken ct)

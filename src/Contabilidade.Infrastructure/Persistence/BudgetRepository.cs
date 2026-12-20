@@ -9,6 +9,9 @@ public sealed class BudgetRepository(AppDbContext db) : IBudgetRepository
     public Task<List<Budget>> ListMonthAsync(Guid userId, DateOnly month, CategoryType type, CancellationToken ct) =>
         db.Budgets.AsNoTracking().Where(b => b.UserId == userId && b.Month == month && b.Type == type).ToListAsync(ct);
 
+    public Task<List<Budget>> ListMonthAllAsync(Guid userId, DateOnly month, CancellationToken ct) =>
+        db.Budgets.AsNoTracking().Where(b => b.UserId == userId && b.Month == month).ToListAsync(ct);
+
     public Task<Budget?> GetAsync(Guid id, Guid userId, CancellationToken ct) =>
         db.Budgets.FirstOrDefaultAsync(b => b.Id == id && b.UserId == userId, ct);
 

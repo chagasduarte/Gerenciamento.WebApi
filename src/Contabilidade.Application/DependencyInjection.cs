@@ -49,6 +49,7 @@ public static class DependencyInjection
         s.AddScoped<DeleteTransaction>();
         s.AddScoped<GetBudgetSummary>();
         s.AddScoped<CreateBudget>();
+        s.AddScoped<CopyPreviousMonthBudgets>();
         s.AddScoped<UpdateBudget>();
         s.AddScoped<DeleteBudget>();
         s.AddScoped<ListLoans>();
