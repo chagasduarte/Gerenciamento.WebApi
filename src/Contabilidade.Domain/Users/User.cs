@@ -8,6 +8,10 @@ public sealed class User : Entity<Guid>, IAggregateRoot
     public string Name { get; private set; } = default!;
     public string? PictureUrl { get; private set; }
     public ExternalLogin Login { get; private set; } = default!;
+
+    private readonly List<ExternalLogin> _linkedLogins = [];
+    /// <summary>Outros provedores vinculados à mesma conta (além de <see cref="Login"/>, o primeiro).</summary>
+    public IReadOnlyCollection<ExternalLogin> LinkedLogins => _linkedLogins;
     public DateTime CreatedAt { get; private set; }
     public DateTime LastLoginAt { get; private set; }
     public Cpf? Cpf { get; private set; }
@@ -34,6 +38,14 @@ public sealed class User : Entity<Guid>, IAggregateRoot
             CreatedAt = now,
             LastLoginAt = now
         };
+    }
+
+    public bool HasLogin(ExternalLogin login) => Login == login || _linkedLogins.Contains(login);
+
+    /// <summary>Vincula outro provedor a esta conta. Idempotente.</summary>
+    public void LinkLogin(ExternalLogin login)
+    {
+        if (!HasLogin(login)) _linkedLogins.Add(login);
     }
 
     public void RegisterLogin(Email email, string name, string? pictureUrl, DateTime now)

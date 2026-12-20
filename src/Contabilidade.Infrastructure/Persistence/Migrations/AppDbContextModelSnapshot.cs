@@ -1067,6 +1067,43 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Contabilidade.Domain.Users.User", b =>
+                {
+                    b.OwnsMany("Contabilidade.Domain.Users.ExternalLogin", "LinkedLogins", b1 =>
+                        {
+                            b1.Property<int>("Id")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("INTEGER");
+
+                            b1.Property<string>("Provider")
+                                .IsRequired()
+                                .HasMaxLength(50)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<string>("Subject")
+                                .IsRequired()
+                                .HasMaxLength(200)
+                                .HasColumnType("TEXT");
+
+                            b1.Property<Guid>("UserId")
+                                .HasColumnType("TEXT");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("UserId");
+
+                            b1.HasIndex("Provider", "Subject")
+                                .IsUnique();
+
+                            b1.ToTable("user_linked_logins", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("UserId");
+                        });
+
+                    b.Navigation("LinkedLogins");
+                });
+
             modelBuilder.Entity("Contabilidade.Domain.Loans.Loan", b =>
                 {
                     b.Navigation("Installments");

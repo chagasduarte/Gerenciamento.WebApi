@@ -246,6 +246,17 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
                 c.Property(p => p.Provider).HasColumnName("login_provider").HasMaxLength(50).IsRequired();
                 c.Property(p => p.Subject).HasColumnName("login_subject").HasMaxLength(200).IsRequired();
             });
+            e.OwnsMany(x => x.LinkedLogins, l =>
+            {
+                l.ToTable("user_linked_logins");
+                l.WithOwner().HasForeignKey("UserId");
+                l.Property<int>("Id");
+                l.HasKey("Id");
+                l.Property(p => p.Provider).HasMaxLength(50).IsRequired();
+                l.Property(p => p.Subject).HasMaxLength(200).IsRequired();
+                l.HasIndex(p => new { p.Provider, p.Subject }).IsUnique();
+            });
+            e.Navigation(x => x.LinkedLogins).UsePropertyAccessMode(PropertyAccessMode.Field);
         });
     }
 }

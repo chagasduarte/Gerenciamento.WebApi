@@ -27,6 +27,15 @@ public sealed class CompleteOAuthLogin(
         var now = clock.UtcNow;
 
         var user = await users.GetByExternalLoginAsync(login, ct);
+
+        // Primeiro acesso por este provedor: se já existe conta com o mesmo e-mail (os provedores só
+        // entregam e-mail verificado), vincula o provedor a ela em vez de criar uma conta vazia.
+        if (user is null)
+        {
+            user = await users.GetByEmailAsync(email, ct);
+            user?.LinkLogin(login);
+        }
+
         if (user is null)
         {
             user = User.RegisterFromExternalLogin(login, email, info.Name, info.PictureUrl, now);
