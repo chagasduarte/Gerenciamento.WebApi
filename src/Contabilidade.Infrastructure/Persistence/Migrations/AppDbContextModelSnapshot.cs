@@ -312,7 +312,7 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                             Icon = "cash-outline",
                             LegacyId = 7,
                             Name = "Salário",
-                            Type = "Expense"
+                            Type = "Income"
                         },
                         new
                         {
@@ -344,7 +344,7 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                             Icon = "pricetag-outline",
                             LegacyId = 10,
                             Name = "salario",
-                            Type = "Expense"
+                            Type = "Income"
                         });
                 });
 

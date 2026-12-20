@@ -24,10 +24,10 @@ public static class SystemCatalog
         new(4, "Saúde", "medkit-outline", CategoryType.Expense, CategoryPriority.Essential),
         new(5, "Educação", "school-outline", CategoryType.Expense, CategoryPriority.Important),
         new(6, "Lazer", "game-controller-outline", CategoryType.Expense, CategoryPriority.Superfluous),
-        new(7, "Salário", "cash-outline", CategoryType.Expense),
+        new(7, "Salário", "cash-outline", CategoryType.Income),
         new(8, "Investimentos", "trending-up-outline", CategoryType.Expense, CategoryPriority.Important),
         new(9, "Outros", "ellipsis-horizontal-outline", CategoryType.Expense, CategoryPriority.Important),
-        new(10, "salario", "pricetag-outline", CategoryType.Expense),
+        new(10, "salario", "pricetag-outline", CategoryType.Income),
     ];
 
     public static IReadOnlyList<SystemSubcategory> Subcategories { get; } =

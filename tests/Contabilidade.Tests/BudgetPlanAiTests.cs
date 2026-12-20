@@ -139,3 +139,20 @@ public class BudgetPlanAiTests
         await Assert.ThrowsAsync<DomainException>(() => Replace(t).ExecuteAsync(u.Id, [new(food.Id, 0m)], default));
     }
 }
+
+public class SystemCategoryTypeTests
+{
+    [Fact]
+    public async Task Salario_do_sistema_e_categoria_de_entrada_e_nao_de_despesa()
+    {
+        using var t = new TestDb();
+        var u = await t.AddRegisteredUserAsync();
+        var cats = await t.Categories.ListVisibleAsync(u.Id, default);
+
+        Assert.All(cats.Where(c => c.Name.Equals("salario", StringComparison.OrdinalIgnoreCase)),
+            c => Assert.Equal(Contabilidade.Domain.Categories.CategoryType.Income, c.Type));
+        Assert.Contains(cats, c => c.Name == "Salário");
+        Assert.DoesNotContain(cats.Where(c => c.Type == Contabilidade.Domain.Categories.CategoryType.Expense),
+            c => c.Name.Equals("salario", StringComparison.OrdinalIgnoreCase));
+    }
+}

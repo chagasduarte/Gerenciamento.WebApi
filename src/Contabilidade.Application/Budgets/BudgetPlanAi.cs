@@ -35,9 +35,8 @@ public sealed class SuggestBudgetPlan(IUserRepository users, ICategoryRepository
         if (income <= 0 || income > MaxIncome) throw new DomainException("Informe a renda líquida mensal (maior que zero).");
         income = decimal.Round(income, 2);
 
-        // "Salário" existe no catálogo como categoria de despesa por herança do sistema antigo: não é um gasto.
         var options = (await categories.ListVisibleAsync(userId, ct))
-            .Where(c => c.Type == CategoryType.Expense && !Normalize(c.Name).StartsWith("salario"))
+            .Where(c => c.Type == CategoryType.Expense)
             .OrderBy(c => CategoryMapper.SortKey(c.Name), StringComparer.Ordinal).ToList();
         if (options.Count == 0) throw new DomainException("Cadastre categorias de despesa antes de gerar o planejamento.");
 
