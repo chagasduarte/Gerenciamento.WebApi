@@ -33,3 +33,5 @@ Para o Google, adicione também o URI `<SITE_URL>/api/auth/callback/google` (o G
   contra o MySQL real, um banco novo por teste, com as migrações reais (o CI roda os dois).
 - Vindo do SQLite (versão antiga): `dotnet Contabilidade.Api.dll migrate-from-sqlite <banco.db> [--dry-run]` copia tudo para um MySQL vazio,
   em uma transação, e confere as contagens. `--dry-run` ensaia e desfaz.
+- Chat do Ollama (opcional, produção): serviço `ollama-chat` do compose, ver `deploy/ollama-chat/`. Só escuta em `127.0.0.1:11435`; acesso por túnel:
+  `ssh -N -L 11435:127.0.0.1:11435 <servidor>` e abrir `http://localhost:11435`. O nginx expõe apenas `/api/chat`, `/api/tags` e `/api/version`.

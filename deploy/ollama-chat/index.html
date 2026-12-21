@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ollama Chat</title>
+<style>
+  :root { color-scheme: dark; --bg:#12171d; --panel:#1b222b; --line:#2a3340; --text:#e8edf3; --muted:#8fa0b1; --accent:#00d97e; --user:#24456b; --danger:#f08072; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; background: var(--bg); color: var(--text); font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0 auto 0 0; font-size: 1rem; font-weight: 650; display: flex; align-items: center; gap: 8px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .dot.on { background: var(--accent); } .dot.off { background: var(--danger); }
+  select, input[type=number], textarea, button { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+  select, input[type=number], button { min-height: 36px; padding: 0 10px; }
+  button { cursor: pointer; } button:hover:not(:disabled) { border-color: var(--muted); } button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #05261a; font-weight: 700; }
+  button.stop { background: var(--danger); border-color: var(--danger); color: #2b0d09; font-weight: 700; }
+  :focus-visible { outline: 2px solid #8fb6ff; outline-offset: 2px; }
+  #settings { display: none; gap: 12px; flex-wrap: wrap; align-items: flex-end; width: 100%; padding-top: 4px; }
+  #settings.open { display: flex; }
+  #settings label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: .8rem; }
+  #settings textarea { min-width: min(520px, 90vw); min-height: 64px; padding: 8px; resize: vertical; }
+  main { flex: 1; overflow-y: auto; padding: 18px 14px; scroll-behavior: smooth; }
+  .wrap { max-width: 820px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  .empty { margin: 14vh auto 0; text-align: center; color: var(--muted); }
+  .empty strong { display: block; color: var(--text); font-size: 1.2rem; margin-bottom: 4px; }
+  .msg { max-width: 92%; padding: 10px 14px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.user { align-self: flex-end; background: var(--user); border-bottom-right-radius: 4px; }
+  .msg.assistant { align-self: flex-start; background: var(--panel); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+  .msg.error { align-self: flex-start; background: rgba(240,128,114,.12); border: 1px solid var(--danger); color: var(--danger); }
+  .msg .meta { display: block; margin-top: 6px; color: var(--muted); font-size: .75rem; }
+  .msg pre { margin: 8px 0; padding: 10px 12px; background: #0c1015; border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; white-space: pre; }
+  .msg code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .msg :not(pre) > code { padding: 1px 5px; background: #0c1015; border-radius: 4px; }
+  .thinking { color: var(--muted); font-style: italic; }
+  footer { padding: 10px 14px 14px; background: var(--bg); border-top: 1px solid var(--line); }
+  form { max-width: 820px; margin: 0 auto; display: flex; gap: 10px; align-items: flex-end; }
+  form textarea { flex: 1; min-height: 46px; max-height: 40vh; padding: 11px 12px; resize: none; }
+  form button { min-height: 46px; min-width: 92px; }
+  .hint { max-width: 820px; margin: 6px auto 0; color: var(--muted); font-size: .75rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span id="dot" class="dot" aria-hidden="true"></span>Ollama Chat <small id="status" style="color:var(--muted);font-weight:400"></small></h1>
+  <label for="model" class="sr" style="position:absolute;left:-9999px">Modelo</label>
+  <select id="model" aria-label="Modelo"><option>carregando…</option></select>
+  <button id="toggleSettings" type="button" aria-expanded="false" aria-controls="settings">Ajustes</button>
+  <button id="clear" type="button">Nova conversa</button>
+  <div id="settings">
+    <label>Instrução do sistema (opcional)
+      <textarea id="system" placeholder="Ex.: Responda sempre em português, de forma curta."></textarea>
+    </label>
+    <label>Temperatura
+      <input id="temp" type="number" min="0" max="2" step="0.1" value="0.7">
+    </label>
+  </div>
+</header>
+
+<main id="scroll"><div class="wrap" id="log" aria-live="polite"></div></main>
+
+<footer>
+  <form id="form">
+    <textarea id="input" rows="1" placeholder="Escreva uma mensagem…  (Enter envia, Shift+Enter quebra a linha)" aria-label="Mensagem"></textarea>
+    <button id="send" class="primary" type="submit">Enviar</button>
+  </form>
+  <p class="hint">Roda no seu servidor, nada sai dele. A primeira resposta demora mais porque o modelo precisa ser carregado.</p>
+</footer>
+
+<script>
+const $ = (id) => document.getElementById(id)
+const log = $('log'), scroller = $('scroll'), input = $('input'), sendBtn = $('send')
+const KEY = 'ollama-chat-v1'
+let state = { messages: [], model: '', system: '', temp: 0.7 }
+let abort = null
+
+try { Object.assign(state, JSON.parse(localStorage.getItem(KEY) || '{}')) } catch { /* conversa corrompida: começa limpa */ }
+const save = () => localStorage.setItem(KEY, JSON.stringify(state))
+
+// Markdown mínimo e seguro: escapa o HTML antes de formatar (nada do modelo vira HTML cru).
+const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+function render(text) {
+  const parts = text.split(/```/)
+  return parts.map((p, i) => {
+    if (i % 2 === 1) return '<pre><code>' + esc(p.replace(/^[^\n]*\n/, '')) + '</code></pre>'
+    // A quebra de linha colada ao bloco de código já é do bloco: tirá-la evita um vão enorme em volta dele.
+    if (i > 0) p = p.replace(/^\n/, '')
+    if (i < parts.length - 1) p = p.replace(/\n$/, '')
+    return esc(p).replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+  }).join('')
+}
+
+function bubble(role, text = '') {
+  const el = document.createElement('div')
+  el.className = 'msg ' + role
+  if (role === 'assistant') el.innerHTML = render(text); else el.textContent = text
+  log.appendChild(el)
+  return el
+}
+const toBottom = () => { scroller.scrollTop = scroller.scrollHeight }
+
+function draw() {
+  log.innerHTML = ''
+  if (state.messages.length === 0) {
+    log.innerHTML = '<div class="empty"><strong>Converse com o seu modelo</strong>Escolha o modelo acima e escreva abaixo.</div>'
+    return
+  }
+  for (const m of state.messages) bubble(m.role, m.content)
+  toBottom()
+}
+
+async function loadModels() {
+  try {
+    const [tags, ver] = await Promise.all([
+      fetch('/api/tags').then((r) => { if (!r.ok) throw new Error(r.status); return r.json() }),
+      fetch('/api/version').then((r) => r.json()).catch(() => ({})),
+    ])
+    const names = (tags.models || []).map((m) => m.name)
+    if (names.length === 0) throw new Error('nenhum modelo instalado')
+    const sel = $('model')
+    sel.innerHTML = names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('')
+    sel.value = names.includes(state.model) ? state.model : names[0]
+    state.model = sel.value
+    $('dot').className = 'dot on'
+    $('status').textContent = ver.version ? 'v' + ver.version : 'conectado'
+  } catch (e) {
+    $('dot').className = 'dot off'
+    $('status').textContent = 'sem conexão com o Ollama'
+    $('model').innerHTML = '<option value="">—</option>'
+  }
+}
+
+async function send(text) {
+  if (!state.model) { bubble('error', 'Nenhum modelo disponível. Confira a conexão com o Ollama.'); return }
+  state.messages.push({ role: 'user', content: text })
+  save(); draw()
+  const out = bubble('assistant'); out.innerHTML = '<span class="thinking">carregando o modelo e pensando…</span>'
+  toBottom()
+
+  abort = new AbortController()
+  setBusy(true)
+  let answer = '', stats = ''
+  try {
+    const msgs = [...(state.system.trim() ? [{ role: 'system', content: state.system.trim() }] : []), ...state.messages]
+    const res = await fetch('/api/chat', {
+      method: 'POST', signal: abort.signal, headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: state.model, messages: msgs, stream: true, options: { temperature: Number(state.temp) } }),
+    })
+    if (!res.ok) throw new Error(res.status === 502 || res.status === 504 ? 'O Ollama não respondeu (502). Tente de novo em instantes.' : `Erro ${res.status} do servidor.`)
+
+    const reader = res.body.getReader(), dec = new TextDecoder()
+    let buf = ''
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      buf += dec.decode(value, { stream: true })
+      let nl
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1)
+        if (!line) continue
+        const j = JSON.parse(line)
+        if (j.error) throw new Error(j.error)
+        if (j.message?.content) { answer += j.message.content; out.innerHTML = render(answer); toBottom() }
+        if (j.done && j.eval_count && j.eval_duration) stats = `${j.eval_count} tokens · ${(j.eval_count / (j.eval_duration / 1e9)).toFixed(1)} tokens/s`
+      }
+    }
+    if (stats) out.insertAdjacentHTML('beforeend', `<span class="meta">${esc(stats)}</span>`)
+  } catch (e) {
+    if (e.name === 'AbortError') {
+      if (!answer) out.remove()
+      else out.insertAdjacentHTML('beforeend', '<span class="meta">interrompido</span>')
+    } else {
+      out.remove(); bubble('error', e.message || 'Falha ao falar com o Ollama.')
+      if (!answer) { state.messages.pop(); save() } // não guarda a pergunta que ficou sem resposta
+      input.value = text
+    }
+  } finally {
+    if (answer) { state.messages.push({ role: 'assistant', content: answer }); save() }
+    abort = null; setBusy(false); input.focus()
+  }
+}
+
+function setBusy(busy) {
+  sendBtn.textContent = busy ? 'Parar' : 'Enviar'
+  sendBtn.className = busy ? 'stop' : 'primary'
+  sendBtn.type = busy ? 'button' : 'submit'
+  $('model').disabled = busy
+}
+
+sendBtn.addEventListener('click', () => { if (abort) abort.abort() })
+$('form').addEventListener('submit', (e) => {
+  e.preventDefault()
+  const text = input.value.trim()
+  if (!text || abort) return
+  input.value = ''; input.style.height = 'auto'
+  void send(text)
+})
+input.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('form').requestSubmit() }
+})
+input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, window.innerHeight * 0.4) + 'px' })
+$('clear').addEventListener('click', () => { if (abort) abort.abort(); state.messages = []; save(); draw(); input.focus() })
+$('model').addEventListener('change', (e) => { state.model = e.target.value; save() })
+$('system').addEventListener('input', (e) => { state.system = e.target.value; save() })
+$('temp').addEventListener('input', (e) => { state.temp = e.target.value; save() })
+$('toggleSettings').addEventListener('click', (e) => {
+  const open = $('settings').classList.toggle('open'); e.currentTarget.setAttribute('aria-expanded', String(open))
+})
+
+$('system').value = state.system; $('temp').value = state.temp
+draw(); void loadModels(); input.focus()
+</script>
+</body>
+</html>
