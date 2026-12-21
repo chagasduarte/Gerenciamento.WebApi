@@ -74,7 +74,7 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                     b.Property<int?>("LegacyId")
                         .HasColumnType("int");
 
-                    b.Property<DateOnly>("Month")
+                    b.Property<DateTime>("Month")
                         .HasColumnType("date");
 
                     b.Property<Guid?>("SubcategoryId")
@@ -337,16 +337,6 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                             Name = "Outros",
                             Priority = "Important",
                             Type = "Expense"
-                        },
-                        new
-                        {
-                            Id = new Guid("00000000-0000-0000-0001-000000000010"),
-                            Color = "#3880ff",
-                            CreatedAt = new DateTime(2026, 12, 15, 0, 0, 0, 0, DateTimeKind.Utc),
-                            Icon = "pricetag-outline",
-                            LegacyId = 10,
-                            Name = "salario",
-                            Type = "Income"
                         });
                 });
 
@@ -558,7 +548,7 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)");
 
-                    b.Property<DateOnly>("Deadline")
+                    b.Property<DateTime>("Deadline")
                         .HasColumnType("date");
 
                     b.Property<int?>("LegacyId")
@@ -683,7 +673,7 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("char(36)");
 
-                    b.Property<DateOnly>("ContractedAt")
+                    b.Property<DateTime>("ContractedAt")
                         .HasColumnType("date");
 
                     b.Property<DateTime>("CreatedAt")
@@ -728,7 +718,7 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("char(36)");
 
-                    b.Property<DateOnly>("DueDate")
+                    b.Property<DateTime>("DueDate")
                         .HasColumnType("date");
 
                     b.Property<decimal>("InterestComponent")
@@ -786,7 +776,7 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("varchar(30)");
 
-                    b.Property<DateOnly>("PaymentDate")
+                    b.Property<DateTime>("PaymentDate")
                         .HasColumnType("date");
 
                     b.Property<decimal>("PenaltyInterest")
@@ -821,7 +811,7 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)");
 
-                    b.Property<DateOnly>("Date")
+                    b.Property<DateTime>("Date")
                         .HasColumnType("date");
 
                     b.Property<string>("Description")
@@ -847,14 +837,14 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                     b.Property<int?>("LegacyId")
                         .HasColumnType("int");
 
-                    b.Property<DateOnly>("PaymentDate")
+                    b.Property<DateTime>("PaymentDate")
                         .HasColumnType("date");
 
                     b.Property<decimal?>("PlannedAmount")
                         .HasPrecision(14, 2)
                         .HasColumnType("decimal(14,2)");
 
-                    b.Property<DateOnly?>("RecurrenceEnd")
+                    b.Property<DateTime?>("RecurrenceEnd")
                         .HasColumnType("date");
 
                     b.Property<Guid?>("RecurrenceId")

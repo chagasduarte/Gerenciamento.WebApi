@@ -27,7 +27,6 @@ public static class SystemCatalog
         new(7, "Salário", "cash-outline", CategoryType.Income),
         new(8, "Investimentos", "trending-up-outline", CategoryType.Expense, CategoryPriority.Important),
         new(9, "Outros", "ellipsis-horizontal-outline", CategoryType.Expense, CategoryPriority.Important),
-        new(10, "salario", "pricetag-outline", CategoryType.Income),
     ];
 
     public static IReadOnlyList<SystemSubcategory> Subcategories { get; } =

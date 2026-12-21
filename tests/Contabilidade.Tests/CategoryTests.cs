@@ -23,7 +23,7 @@ public class CategoryTests
 
         var list = await List(t).ExecuteAsync(u.Id, default);
 
-        Assert.Equal(12, list.Count);                                  // 10 padrão + 2 do usuário
+        Assert.Equal(11, list.Count);                                  // 9 padrão + 2 do usuário
         Assert.Equal("Income", list[^1].Type);                         // receitas por último
         Assert.Equal("Alimentação", list[0].Name);                     // ordem alfabética sem depender de acento
         Assert.Equal(["Restaurante / Delivery", "Supermercado"], list[0].Subcategories.Select(s => s.Name));

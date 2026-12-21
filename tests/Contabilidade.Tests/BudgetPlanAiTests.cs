@@ -149,10 +149,24 @@ public class SystemCategoryTypeTests
         var u = await t.AddRegisteredUserAsync();
         var cats = await t.Categories.ListVisibleAsync(u.Id, default);
 
-        Assert.All(cats.Where(c => c.Name.Equals("salario", StringComparison.OrdinalIgnoreCase)),
-            c => Assert.Equal(Contabilidade.Domain.Categories.CategoryType.Income, c.Type));
-        Assert.Contains(cats, c => c.Name == "Salário");
+        var salario = Assert.Single(cats, c => c.Name == "Salário");
+        Assert.Equal(Contabilidade.Domain.Categories.CategoryType.Income, salario.Type);
         Assert.DoesNotContain(cats.Where(c => c.Type == Contabilidade.Domain.Categories.CategoryType.Expense),
-            c => c.Name.Equals("salario", StringComparison.OrdinalIgnoreCase));
+            c => c.Name.StartsWith("sal", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string Fold(string name) => new string(name.Normalize(System.Text.NormalizationForm.FormD)
+        .Where(ch => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(ch) != System.Globalization.UnicodeCategory.NonSpacingMark)
+        .ToArray()).ToLowerInvariant();
+
+    [Fact]
+    public async Task Categorias_de_sistema_nao_tem_nomes_repetidos_ignorando_maiusculas_e_acentos()
+    {
+        using var t = new TestDb();
+        var u = await t.AddRegisteredUserAsync();
+        var system = (await t.Categories.ListVisibleAsync(u.Id, default)).Where(c => c.UserId is null).ToList();
+
+        var repeated = system.GroupBy(c => Fold(c.Name)).Where(g => g.Count() > 1).Select(g => g.Key);
+        Assert.Empty(repeated);
     }
 }
