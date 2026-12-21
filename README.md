@@ -35,3 +35,5 @@ Para o Google, adicione também o URI `<SITE_URL>/api/auth/callback/google` (o G
   em uma transação, e confere as contagens. `--dry-run` ensaia e desfaz.
 - Chat do Ollama (opcional, produção): serviço `ollama-chat` do compose, ver `deploy/ollama-chat/`. Só escuta em `127.0.0.1:11435`; acesso por túnel:
   `ssh -N -L 11435:127.0.0.1:11435 <servidor>` e abrir `http://localhost:11435`. O nginx expõe apenas `/api/chat`, `/api/tags` e `/api/version`.
+- Backup fora do servidor (Mac do dono): `deploy/pull-mysql-backup-mac.sh`, agendado por um LaunchAgent (10:00 e ao logar). Usa uma chave SSH dedicada cuja linha no
+  `authorized_keys` do servidor tem `restrict` + comando forçado (`tar` de `~/backups/mysql`), então só consegue ler os backups. Valida cada arquivo e notifica se falhar.
