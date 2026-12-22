@@ -161,7 +161,7 @@ public class CategoryTests
             Tx("sem nada", null, null)], default);
         await t.Transactions.SaveChangesAsync(default);
 
-        var s = await new Contabilidade.Application.Dashboard.GetMonthSummary(t.Transactions, t.Users, t.Categories, new Contabilidade.Application.Transactions.RecurrenceWindow(t.Transactions, t.Clock))
+        var s = await new Contabilidade.Application.Dashboard.GetMonthSummary(t.Transactions, t.Users, t.Categories, new Contabilidade.Application.Transactions.RecurrenceWindow(t.Transactions, t.Clock), t.Accounts)
             .ExecuteAsync(u.Id, 2027, 2, new DateOnly(2027, 2, 10), default);
 
         var byDesc = s.Expenses.ToDictionary(e => e.Description, e => e.Category);

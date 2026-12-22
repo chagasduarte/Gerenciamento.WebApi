@@ -79,7 +79,7 @@ public class DashboardTests
             Tx(u.Id, TransactionType.Expense, 200, "2027-02-25", TransactionStatus.Pending),
             Tx(u.Id, TransactionType.Expense, 999, "2027-03-05"));                             // outro mês
 
-        var s = await new GetMonthSummary(t.Transactions, t.Users, t.Categories, new Contabilidade.Application.Transactions.RecurrenceWindow(t.Transactions, t.Clock))
+        var s = await new GetMonthSummary(t.Transactions, t.Users, t.Categories, new Contabilidade.Application.Transactions.RecurrenceWindow(t.Transactions, t.Clock), t.Accounts)
             .ExecuteAsync(u.Id, 2027, 2, new DateOnly(2027, 2, 10), default);
 
         Assert.Equal(6000, s.MonthIncome);
@@ -89,6 +89,26 @@ public class DashboardTests
         Assert.Equal(4700, s.CurrentBalance);                  // pagos até o fim de fev: 5000 - 300
         Assert.Equal(5500, s.ProjectedBalance);                // 4700 + 1000 - 200
         Assert.Equal(["Pending", "Paid"], s.Expenses.Select(e => e.Status));   // data decrescente
+    }
+
+    [Fact]
+    public async Task Resumo_traz_a_soma_dos_saldos_das_contas_inclusive_negativos()
+    {
+        using var t = new TestDb();
+        var u = await t.AddRegisteredUserAsync();
+        var outro = await t.AddRegisteredUserAsync("outro@x.com", "111.444.777-35");
+        var now = DateTime.UtcNow;
+        await t.Accounts.AddAsync(Contabilidade.Domain.Accounts.Account.Create(u.Id, "Corrente", Contabilidade.Domain.Accounts.AccountType.Checking, 1500.50m, now), default);
+        await t.Accounts.AddAsync(Contabilidade.Domain.Accounts.Account.Create(u.Id, "Poupança", Contabilidade.Domain.Accounts.AccountType.Savings, 3000m, now), default);
+        await t.Accounts.AddAsync(Contabilidade.Domain.Accounts.Account.Create(u.Id, "Cheque especial", Contabilidade.Domain.Accounts.AccountType.Other, -200m, now), default);
+        await t.Accounts.AddAsync(Contabilidade.Domain.Accounts.Account.Create(outro.Id, "De outro usuário", Contabilidade.Domain.Accounts.AccountType.Wallet, 99999m, now), default);
+        await t.Accounts.SaveChangesAsync(default);
+
+        var s = await new GetMonthSummary(t.Transactions, t.Users, t.Categories,
+                new Contabilidade.Application.Transactions.RecurrenceWindow(t.Transactions, t.Clock), t.Accounts)
+            .ExecuteAsync(u.Id, 2027, 2, new DateOnly(2027, 2, 10), default);
+
+        Assert.Equal(4300.50m, s.AccountsBalance);        // 1500,50 + 3000 − 200; saldo de outro usuário fica de fora
     }
 
     [Fact]
@@ -107,7 +127,7 @@ public class DashboardTests
             Tx(u.Id, TransactionType.Expense, 80, "2027-02-20", cardId: card.Id, payment: "2027-03-07"), // cartão: entra em março
             Tx(u.Id, TransactionType.Income, 2000, "2027-03-05"),                                  // mês escolhido: não entra
             Tx(u.Id, TransactionType.Expense, 50, "2027-04-05"));                                  // mês seguinte: não entra
-        var useCase = new GetMonthSummary(t.Transactions, t.Users, t.Categories, new Contabilidade.Application.Transactions.RecurrenceWindow(t.Transactions, t.Clock));
+        var useCase = new GetMonthSummary(t.Transactions, t.Users, t.Categories, new Contabilidade.Application.Transactions.RecurrenceWindow(t.Transactions, t.Clock), t.Accounts);
 
         var jan = await useCase.ExecuteAsync(u.Id, 2027, 1, new DateOnly(2027, 2, 10), default);
         var mar = await useCase.ExecuteAsync(u.Id, 2027, 3, new DateOnly(2027, 2, 10), default);
@@ -127,7 +147,7 @@ public class DashboardTests
         await t.Cards.AddAsync(card, default);
         await Save(t, Tx(u.Id, TransactionType.Expense, 80, "2027-01-20", cardId: card.Id, payment: "2027-02-07"));
 
-        var useCase = new GetMonthSummary(t.Transactions, t.Users, t.Categories, new Contabilidade.Application.Transactions.RecurrenceWindow(t.Transactions, t.Clock));
+        var useCase = new GetMonthSummary(t.Transactions, t.Users, t.Categories, new Contabilidade.Application.Transactions.RecurrenceWindow(t.Transactions, t.Clock), t.Accounts);
         var s = await useCase.ExecuteAsync(u.Id, 2027, 2, new DateOnly(2027, 2, 10), default);
 
         Assert.Equal("Card", Assert.Single(s.Expenses).Origin);

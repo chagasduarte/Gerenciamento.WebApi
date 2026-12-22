@@ -25,7 +25,7 @@ public class AgentTests
         var window = new RecurrenceWindow(t.Transactions, t.Clock);
         return new(t.Users, chat, t.Clock,
             new ListMonthTransactions(t.Transactions, t.Categories, t.Cards, t.Users, window, t.Clock),
-            new GetMonthSummary(t.Transactions, t.Users, t.Categories, window),
+            new GetMonthSummary(t.Transactions, t.Users, t.Categories, window, t.Accounts),
             new ListCards(t.Cards, t.Users, t.Transactions),
             new ListCategories(t.Categories, t.Users),
             new Contabilidade.Application.Wealth.ListAccounts(t.Accounts, t.Users),

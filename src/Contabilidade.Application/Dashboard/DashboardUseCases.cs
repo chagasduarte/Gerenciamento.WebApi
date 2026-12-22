@@ -1,5 +1,6 @@
 using Contabilidade.Application.Transactions;
 using Contabilidade.Application.Common;
+using Contabilidade.Domain.Accounts;
 using Contabilidade.Domain.Categories;
 using Contabilidade.Domain.Common;
 using Contabilidade.Domain.Transactions;
@@ -47,15 +48,17 @@ public sealed record ExpenseItemDto(Guid Id, string Description, decimal Amount,
 
 /// <param name="CurrentBalance">Saldo liquidado (pagos) até o fim do mês corrente.</param>
 /// <param name="ProjectedBalance">Saldo atual + entradas pendentes − saídas pendentes do mês escolhido.</param>
+/// <param name="AccountsBalance">Soma dos saldos das contas (corrente, poupança, carteira) informados pelo usuário; podem ser negativos.</param>
 /// <param name="PreviousSurplus">Soma das sobras (entradas − saídas, pagas ou não, cartão incluído) de todos os meses anteriores ao escolhido, de todos os anos.</param>
 public sealed record MonthSummaryDto(
     decimal CurrentBalance, decimal MonthIncome, decimal PendingIncome,
     decimal MonthExpenses, decimal PendingExpenses, decimal ProjectedBalance,
-    IReadOnlyList<ExpenseItemDto> Expenses, decimal PreviousSurplus = 0);
+    IReadOnlyList<ExpenseItemDto> Expenses, decimal PreviousSurplus = 0, decimal AccountsBalance = 0);
 
 /// <summary>Resumo de um mês: receitas, despesas, pendências, saldo projetado e a lista de despesas.</summary>
 public sealed class GetMonthSummary(
-    ITransactionRepository transactions, IUserRepository users, ICategoryRepository categories, RecurrenceWindow recurrence)
+    ITransactionRepository transactions, IUserRepository users, ICategoryRepository categories, RecurrenceWindow recurrence,
+    IAccountRepository accounts)
 {
     public async Task<MonthSummaryDto> ExecuteAsync(Guid userId, int year, int month, DateOnly today, CancellationToken ct)
     {
@@ -99,7 +102,9 @@ public sealed class GetMonthSummary(
         var monthStart = new DateOnly(year, month, 1);
         var previousSurplus = all.Where(t => t.EffectiveDate < monthStart).Sum(t => t.SignedAmount);
 
+        var accountsBalance = (await accounts.ListAsync(userId, ct)).Sum(a => a.Balance);
+
         return new MonthSummaryDto(currentBalance, income, pendingIncome, expenses, pendingExpenses,
-            currentBalance + pendingIncome - pendingExpenses, items, previousSurplus);
+            currentBalance + pendingIncome - pendingExpenses, items, previousSurplus, accountsBalance);
     }
 }
