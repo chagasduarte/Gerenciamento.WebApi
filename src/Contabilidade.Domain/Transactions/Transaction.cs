@@ -19,6 +19,8 @@ public sealed class Transaction : Entity<Guid>, IAggregateRoot
     public decimal? PlannedAmount { get; private set; }
     public DateOnly Date { get; private set; }
     public DateOnly PaymentDate { get; private set; }
+    /// <summary>Dia em que a baixa (pagamento/recebimento) foi efetivada. Vazio nos lançamentos sem baixa e nos anteriores a este campo.</summary>
+    public DateOnly? SettledOn { get; private set; }
     public TransactionStatus Status { get; private set; }
     public Guid? CardId { get; private set; }
     public Guid? CategoryId { get; private set; }
@@ -41,7 +43,8 @@ public sealed class Transaction : Entity<Guid>, IAggregateRoot
     private Transaction() { }
 
     /// <summary>Compras no cartão contam na data do pagamento da fatura; as demais, na data do lançamento.</summary>
-    public DateOnly EffectiveDate => CardId is null ? Date : PaymentDate;
+    /// <remarks>Sem cartão, vale o dia da baixa quando existe; a <see cref="Date"/> segue sendo a data programada (âncora das séries recorrentes).</remarks>
+    public DateOnly EffectiveDate => CardId is null ? SettledOn ?? Date : PaymentDate;
 
     public decimal SignedAmount => Type == TransactionType.Income ? Amount : -Amount;
 
@@ -113,12 +116,13 @@ public sealed class Transaction : Entity<Guid>, IAggregateRoot
         Date = date;
         PaymentDate = date;
         Status = status;
+        if (status == TransactionStatus.Pending) SettledOn = null;   // reaberto: volta a valer a data programada
         CategoryId = categoryId;
         SubcategoryId = subcategoryId;
     }
 
     /// <summary>Baixa: marca como pago ou recebido. Se o valor real for outro, o programado fica guardado.</summary>
-    public void MarkPaid(decimal? actualAmount = null)
+    public void MarkPaid(decimal? actualAmount = null, DateOnly? settledOn = null)
     {
         EnsureEditable();
         if (actualAmount is { } paid && Status == TransactionStatus.Pending)
@@ -131,7 +135,29 @@ public sealed class Transaction : Entity<Guid>, IAggregateRoot
                 Amount = paid;
             }
         }
+        if (Status == TransactionStatus.Pending && settledOn is { } day) SettledOn = day;
         Status = TransactionStatus.Paid;
+    }
+
+    /// <summary>
+    /// Baixa parcial: este lançamento passa a valer só o que foi pago (e fica pago) e o restante nasce como um novo
+    /// lançamento pendente, avulso, na mesma data, categoria e descrição. O total do mês não muda.
+    /// </summary>
+    public Transaction PayPartially(decimal paid, DateTime now, DateOnly? settledOn = null)
+    {
+        EnsureEditable();
+        if (Status != TransactionStatus.Pending) throw new DomainException("Só lançamentos pendentes podem ser pagos parcialmente.");
+        if (GoalId is not null) throw new DomainException("Saídas de objetivo não podem ser divididas; informe o valor total.");
+        paid = decimal.Round(paid, 2);
+        if (paid <= 0 || paid >= Amount) throw new DomainException("O valor parcial deve ser maior que zero e menor que o programado.");
+
+        var remainder = Create(UserId, Type, Description, Amount - paid, Date, null, TransactionStatus.Pending,
+            null, null, null, now, CategoryId, SubcategoryId);
+        Amount = paid;
+        PlannedAmount = null;
+        Status = TransactionStatus.Paid;
+        SettledOn = settledOn;
+        return remainder;
     }
 
     /// <summary>Baixa feita pelo pagamento da fatura (a única forma de pagar uma compra no cartão).</summary>

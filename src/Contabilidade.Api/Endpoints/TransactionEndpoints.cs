@@ -24,7 +24,7 @@ public static class TransactionEndpoints
             Run(p, async id => { await useCase.ExecuteAsync(id, transactionId, body.ToCommand(), ct); return Results.NoContent(); }));
 
         g.MapPost("/{transactionId:guid}/settle", (Guid transactionId, SettleRequest? body, ClaimsPrincipal p, SettleTransaction useCase, CancellationToken ct) =>
-            Run(p, async id => { await useCase.ExecuteAsync(id, transactionId, body?.Amount, ct); return Results.NoContent(); }));
+            Run(p, async id => { await useCase.ExecuteAsync(id, transactionId, body?.Amount, body?.LeaveRemainderPending ?? false, body?.PaymentDate, ct); return Results.NoContent(); }));
 
         g.MapPost("/{transactionId:guid}/skip", (Guid transactionId, ClaimsPrincipal p, SkipTransaction useCase, CancellationToken ct) =>
             Run(p, async id => { await useCase.ExecuteAsync(id, transactionId, ct); return Results.NoContent(); }));
@@ -64,4 +64,4 @@ public sealed record UpdateTransactionRequest(
 }
 
 /// <param name="Amount">Valor realmente pago ou recebido (opcional).</param>
-public sealed record SettleRequest(decimal? Amount);
+public sealed record SettleRequest(decimal? Amount, bool LeaveRemainderPending = false, DateOnly? PaymentDate = null);

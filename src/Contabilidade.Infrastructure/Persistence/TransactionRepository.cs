@@ -8,7 +8,7 @@ public sealed class TransactionRepository(AppDbContext db) : ITransactionReposit
     public Task<List<Transaction>> ListUntilAsync(Guid userId, DateOnly until, CancellationToken ct) =>
         // Filtro conservador no banco (a data efetiva é Date ou PaymentDate); o refinamento é feito em memória.
         db.Transactions.AsNoTracking()
-            .Where(t => t.UserId == userId && !t.IsSkipped && (t.Date <= until || t.PaymentDate <= until))
+            .Where(t => t.UserId == userId && !t.IsSkipped && (t.Date <= until || t.PaymentDate <= until || t.SettledOn <= until))
             .ToListAsync(ct);
 
     public async Task<List<Transaction>> ListMonthAsync(Guid userId, int year, int month, CancellationToken ct)
@@ -17,7 +17,7 @@ public sealed class TransactionRepository(AppDbContext db) : ITransactionReposit
         var end = start.AddMonths(1).AddDays(-1);
         var found = await db.Transactions.AsNoTracking()
             .Where(t => t.UserId == userId && !t.IsSkipped
-                && ((t.Date >= start && t.Date <= end) || (t.PaymentDate >= start && t.PaymentDate <= end)))
+                && ((t.Date >= start && t.Date <= end) || (t.PaymentDate >= start && t.PaymentDate <= end) || (t.SettledOn >= start && t.SettledOn <= end)))
             .ToListAsync(ct);
         return found.Where(t => t.EffectiveDate >= start && t.EffectiveDate <= end).ToList();
     }
@@ -26,7 +26,7 @@ public sealed class TransactionRepository(AppDbContext db) : ITransactionReposit
     {
         var found = await db.Transactions.AsNoTracking()
             .Where(t => t.UserId == userId && !t.IsSkipped
-                && ((t.Date >= from && t.Date <= to) || (t.PaymentDate >= from && t.PaymentDate <= to)))
+                && ((t.Date >= from && t.Date <= to) || (t.PaymentDate >= from && t.PaymentDate <= to) || (t.SettledOn >= from && t.SettledOn <= to)))
             .ToListAsync(ct);
         return found.Where(t => t.EffectiveDate >= from && t.EffectiveDate <= to).ToList();
     }

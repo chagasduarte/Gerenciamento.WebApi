@@ -185,6 +185,158 @@ public class TransactionTests
     }
 
     [Fact]
+    public async Task Pagamento_parcial_paga_so_o_informado_e_deixa_o_restante_pendente()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        var cat = Contabilidade.Domain.Categories.SystemCatalog.CategoryId(3); // Transporte
+        var gasolina = (await Create(t).ExecuteAsync(u, Cmd(desc: "Gasolina", amount: 800m, date: "2026-12-20", status: "pending", cat: cat), default)).Single();
+
+        await Settle(t).ExecuteAsync(u, gasolina.Id, 300m, leaveRemainderPending: true, paymentDate: null, ct: default);
+
+        var items = (await List(t).ExecuteAsync(u, 2026, 12, default)).Items.Where(i => i.Description == "Gasolina").OrderBy(i => i.Status).ToList();
+        Assert.Equal(2, items.Count);
+        var paga = items.Single(i => i.Status == "Paid");
+        var resto = items.Single(i => i.Status == "Pending");
+        Assert.Equal((300m, (decimal?)null), (paga.Amount, paga.PlannedAmount));   // sem nota de "economia"
+        Assert.Equal(gasolina.Id, paga.Id);
+        Assert.Equal(500m, resto.Amount);
+        Assert.Equal((paga.Date, paga.CategoryId, resto.IsRecurring), (resto.Date, cat, false));
+        Assert.Equal(800m, items.Sum(i => i.Amount));                               // o total do mês não muda
+    }
+
+    [Fact]
+    public async Task Pagamento_parcial_vale_tambem_para_receitas()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        var freela = (await Create(t).ExecuteAsync(u, Cmd("income", "Freela", 5000m, status: "pending"), default)).Single();
+
+        await Settle(t).ExecuteAsync(u, freela.Id, 3000m, leaveRemainderPending: true, paymentDate: null, ct: default);
+
+        var items = (await List(t).ExecuteAsync(u, 2026, 12, default)).Items.Where(i => i.Description == "Freela").ToList();
+        Assert.Equal([("Paid", 3000m), ("Pending", 2000m)], items.OrderBy(i => i.Status).Select(i => (i.Status, i.Amount)));
+    }
+
+    [Fact]
+    public async Task Sem_a_opcao_ou_com_valor_que_nao_e_menor_nao_divide_nada()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        var semOpcao = (await Create(t).ExecuteAsync(u, Cmd(desc: "Luz", amount: 300m, status: "pending"), default)).Single();
+        var igual = (await Create(t).ExecuteAsync(u, Cmd(desc: "Água", amount: 100m, status: "pending"), default)).Single();
+        var maior = (await Create(t).ExecuteAsync(u, Cmd(desc: "Gás", amount: 80m, status: "pending"), default)).Single();
+
+        await Settle(t).ExecuteAsync(u, semOpcao.Id, 288m, leaveRemainderPending: false, paymentDate: null, ct: default); // comportamento de sempre: economia
+        await Settle(t).ExecuteAsync(u, igual.Id, 100m, leaveRemainderPending: true, paymentDate: null, ct: default);
+        await Settle(t).ExecuteAsync(u, maior.Id, 95m, leaveRemainderPending: true, paymentDate: null, ct: default);
+
+        var items = (await List(t).ExecuteAsync(u, 2026, 12, default)).Items;
+        Assert.Equal(3, items.Count);                                    // nenhum pendente novo
+        Assert.All(items, i => Assert.Equal("Paid", i.Status));
+        Assert.Equal((288m, (decimal?)300m), (items.Single(i => i.Id == semOpcao.Id).Amount, items.Single(i => i.Id == semOpcao.Id).PlannedAmount));
+        Assert.Equal((95m, (decimal?)80m), (items.Single(i => i.Id == maior.Id).Amount, items.Single(i => i.Id == maior.Id).PlannedAmount));
+    }
+
+    [Fact]
+    public async Task Pagamento_parcial_de_lancamento_ja_pago_nao_divide_e_o_restante_de_serie_nao_entra_na_serie()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        var pago = (await Create(t).ExecuteAsync(u, Cmd(desc: "Pago", amount: 500m, status: "paid"), default)).Single();
+        await Settle(t).ExecuteAsync(u, pago.Id, 100m, leaveRemainderPending: true, paymentDate: null, ct: default);
+        Assert.Single((await List(t).ExecuteAsync(u, 2026, 12, default)).Items, i => i.Description == "Pago");
+
+        var serie = Contabilidade.Domain.Transactions.Transaction.Create(u, Contabilidade.Domain.Transactions.TransactionType.Expense, "Aluguel", 1000m,
+            new DateOnly(2027, 1, 5), null, Contabilidade.Domain.Transactions.TransactionStatus.Pending, null, null, null, DateTime.UtcNow);
+        serie.StartSeries(null);
+        var resto = serie.PayPartially(400m, DateTime.UtcNow);
+        Assert.True(serie.IsRecurring);                                  // a ocorrência continua na série
+        Assert.False(resto.IsRecurring);                                 // o restante é avulso
+        Assert.Equal((400m, 600m), (serie.Amount, resto.Amount));
+    }
+
+    [Fact]
+    public void Pagamento_parcial_rejeita_valores_invalidos_objetivo_e_cartao()
+    {
+        var now = DateTime.UtcNow;
+        Contabilidade.Domain.Transactions.Transaction Pending(decimal amount) => Contabilidade.Domain.Transactions.Transaction.Create(
+            Guid.NewGuid(), Contabilidade.Domain.Transactions.TransactionType.Expense, "X", amount, new DateOnly(2027, 1, 5), null,
+            Contabilidade.Domain.Transactions.TransactionStatus.Pending, null, null, null, now);
+
+        Assert.Throws<DomainException>(() => Pending(100m).PayPartially(0m, now));
+        Assert.Throws<DomainException>(() => Pending(100m).PayPartially(100m, now));
+        Assert.Throws<DomainException>(() => Pending(100m).PayPartially(150m, now));
+        var objetivo = Contabilidade.Domain.Transactions.Transaction.ForGoal(Guid.NewGuid(), Guid.NewGuid(), "Viagem", 1000m, new DateOnly(2027, 1, 5), null, now);
+        Assert.Throws<DomainException>(() => objetivo.PayPartially(300m, now));
+        var pago = Pending(100m); pago.MarkPaid();
+        Assert.Throws<DomainException>(() => pago.PayPartially(50m, now));
+    }
+
+    [Fact]
+    public async Task Baixa_registra_o_dia_do_pagamento_e_a_data_efetiva_passa_a_ser_ele()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        var conta = (await Create(t).ExecuteAsync(u, Cmd(desc: "Internet", amount: 120m, date: "2026-12-28", status: "pending"), default)).Single();
+
+        await Settle(t).ExecuteAsync(u, conta.Id, 120m, leaveRemainderPending: false, paymentDate: new DateOnly(2026, 12, 5), ct: default);
+
+        var item = (await List(t).ExecuteAsync(u, 2026, 12, default)).Items.Single(i => i.Id == conta.Id);
+        Assert.Equal((new DateOnly(2026, 12, 28), (DateOnly?)new DateOnly(2026, 12, 5)), (item.Date, item.SettledOn));   // programada x paga
+    }
+
+    [Fact]
+    public async Task Baixa_sem_data_vale_hoje_e_pagar_antecipado_leva_o_lancamento_para_o_mes_do_pagamento()
+    {
+        using var t = new TestDb();   // hoje = 2026-12-15
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        var jan = (await Create(t).ExecuteAsync(u, Cmd(desc: "Seguro", amount: 200m, date: "2027-01-10", status: "pending"), default)).Single();
+
+        await Settle(t).ExecuteAsync(u, jan.Id, null, default);   // sem data: hoje
+
+        var dez = (await List(t).ExecuteAsync(u, 2026, 12, default)).Items;
+        Assert.Equal(new DateOnly(2026, 12, 15), dez.Single(i => i.Id == jan.Id).SettledOn);
+        Assert.DoesNotContain((await List(t).ExecuteAsync(u, 2027, 1, default)).Items, i => i.Id == jan.Id);
+    }
+
+    [Fact]
+    public async Task Pagamento_parcial_data_so_a_parte_paga_e_o_restante_mantem_a_data_programada()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        var gasolina = (await Create(t).ExecuteAsync(u, Cmd(desc: "Gasolina", amount: 800m, date: "2026-12-20", status: "pending"), default)).Single();
+
+        await Settle(t).ExecuteAsync(u, gasolina.Id, 300m, leaveRemainderPending: true, paymentDate: new DateOnly(2026, 12, 5), ct: default);
+
+        var items = (await List(t).ExecuteAsync(u, 2026, 12, default)).Items.Where(i => i.Description == "Gasolina").ToList();
+        var paga = items.Single(i => i.Status == "Paid");
+        var resto = items.Single(i => i.Status == "Pending");
+        Assert.Equal((new DateOnly(2026, 12, 5), 300m), (paga.SettledOn ?? paga.Date, paga.Amount));
+        Assert.Equal((new DateOnly(2026, 12, 20), (DateOnly?)null, 500m), (resto.Date, resto.SettledOn, resto.Amount));
+    }
+
+    [Fact]
+    public async Task Baixa_rejeita_data_futura_e_a_serie_nao_recria_a_ocorrencia_paga_em_outro_mes()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        var tx = (await Create(t).ExecuteAsync(u, Cmd(desc: "Luz", amount: 100m, status: "pending"), default)).Single();
+        await Assert.ThrowsAsync<DomainException>(() =>
+            Settle(t).ExecuteAsync(u, tx.Id, 100m, leaveRemainderPending: false, paymentDate: new DateOnly(2026, 12, 20), ct: default));
+
+        // Ocorrência de série programada para janeiro, paga em dezembro: janeiro não ganha uma segunda ocorrência.
+        var cmd = new CreateTransactionCommand("expense", "Aluguel", 1000m, new DateOnly(2027, 1, 5), "pending", null, null, null, null, null, Recurrence: "monthly");
+        var serie = (await Create(t).ExecuteAsync(u, cmd, default)).First();
+        await Settle(t).ExecuteAsync(u, serie.Id, null, default);
+
+        var jan = (await List(t).ExecuteAsync(u, 2027, 1, default)).Items.Where(i => i.Description == "Aluguel").ToList();
+        Assert.Empty(jan);                                                         // o pago foi para dezembro...
+        Assert.Single((await List(t).ExecuteAsync(u, 2026, 12, default)).Items, i => i.Description == "Aluguel");
+        Assert.Single((await List(t).ExecuteAsync(u, 2027, 2, default)).Items, i => i.Description == "Aluguel");   // ...e a série segue
+    }
+
+    [Fact]
     public async Task Baixa_rejeita_valor_invalido_e_nao_altera_lancamento_ja_pago()
     {
         using var t = new TestDb();

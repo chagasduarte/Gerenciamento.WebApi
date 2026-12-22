@@ -850,6 +850,9 @@ namespace Contabilidade.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("RecurrenceId")
                         .HasColumnType("char(36)");
 
+                    b.Property<DateTime?>("SettledOn")
+                        .HasColumnType("date");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(10)

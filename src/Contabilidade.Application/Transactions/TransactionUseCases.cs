@@ -15,7 +15,7 @@ public sealed record TransactionDto(
     Guid? CardId, string? CardName, Guid? InstallmentGroupId, int? InstallmentNumber, int? InstallmentTotal,
     Guid? CategoryId, Guid? SubcategoryId, string? Category, bool IsReadOnly,
     bool IsRecurring = false, Guid? RecurrenceId = null, DateOnly? RecurrenceEnd = null,
-    decimal? PlannedAmount = null, Guid? GoalId = null);
+    decimal? PlannedAmount = null, Guid? GoalId = null, DateOnly? SettledOn = null);
 
 /// <summary>Totais do mês inteiro (não dependem dos filtros da tela). Saídas incluem o cartão.</summary>
 public sealed record TransactionTotalsDto(
@@ -93,12 +93,12 @@ public sealed class ListMonthTransactions(
             : t.CategoryId is { } c && categoryNames.TryGetValue(c, out var cn) ? cn : null;
 
         var items = list
-            .OrderByDescending(t => t.Date).ThenByDescending(t => t.CreatedAt)
+            .OrderByDescending(t => t.EffectiveDate).ThenByDescending(t => t.CreatedAt)
             .Select(t => new TransactionDto(
                 t.Id, t.Type.ToString(), t.Description, t.Amount, t.Date, t.Status.ToString(),
                 t.CardId, t.CardId is { } id && cardNames.TryGetValue(id, out var n) ? n : null,
                 t.InstallmentGroupId, t.InstallmentNumber, t.InstallmentTotal,
-                t.CategoryId, t.SubcategoryId, LabelOf(t), t.IsReadOnly, t.IsRecurring, t.RecurrenceId, t.RecurrenceEnd, t.PlannedAmount, t.GoalId))
+                t.CategoryId, t.SubcategoryId, LabelOf(t), t.IsReadOnly, t.IsRecurring, t.RecurrenceId, t.RecurrenceEnd, t.PlannedAmount, t.GoalId, t.SettledOn))
             .ToList();
 
         decimal Sum(Func<Transaction, bool> where) => list.Where(where).Sum(t => t.Amount);
@@ -222,7 +222,7 @@ public sealed class CreateTransaction(
             t.CategoryId, t.SubcategoryId,
             t.SubcategoryId is { } s && subs.TryGetValue(s, out var sn) ? sn
                 : t.CategoryId is { } c && cats.TryGetValue(c, out var cn) ? cn : null,
-            t.IsReadOnly, t.IsRecurring, t.RecurrenceId, t.RecurrenceEnd, t.PlannedAmount, t.GoalId)).ToList();
+            t.IsReadOnly, t.IsRecurring, t.RecurrenceId, t.RecurrenceEnd, t.PlannedAmount, t.GoalId, t.SettledOn)).ToList();
     }
 }
 
@@ -258,12 +258,32 @@ public sealed class SettleTransaction(
     RecurrenceWindow recurrence, IClock clock, IGoalRepository goals, GoalCollection goalCollection)
 {
     /// <param name="actualAmount">Valor realmente pago/recebido; omitido, vale o programado.</param>
-    public async Task ExecuteAsync(Guid userId, Guid id, decimal? actualAmount, CancellationToken ct)
+    /// <param name="leaveRemainderPending">
+    /// Com valor menor que o programado, em vez de tratar a diferença como economia, paga só o informado e deixa o
+    /// restante como um novo lançamento pendente (pagamento parcial). Sem efeito se o valor não for menor.
+    /// </param>
+    public Task ExecuteAsync(Guid userId, Guid id, decimal? actualAmount, CancellationToken ct) =>
+        ExecuteAsync(userId, id, actualAmount, false, null, ct);
+
+    /// <param name="paymentDate">Dia em que o pagamento/recebimento foi efetivado; omitido, vale hoje. Não pode ser futuro.</param>
+    public async Task ExecuteAsync(Guid userId, Guid id, decimal? actualAmount, bool leaveRemainderPending, DateOnly? paymentDate, CancellationToken ct)
     {
         await UserGuard.EnsureRegisteredAsync(users, userId, ct);
         var tx = await new TransactionContext(transactions, categories, cards).GetAsync(userId, id, ct);
         var wasPending = tx.Status == TransactionStatus.Pending;
-        tx.MarkPaid(actualAmount);
+        var today = DateOnly.FromDateTime(clock.UtcNow);
+        var day = paymentDate ?? today;
+        // Um dia de folga: o relógio do servidor é UTC e o usuário pode estar já no dia seguinte a leste de Greenwich.
+        if (day > today.AddDays(1)) throw new DomainException("A data do pagamento não pode ser futura.");
+        if (day.Year < 2000) throw new DomainException("Data do pagamento inválida.");
+        if (leaveRemainderPending && wasPending && actualAmount is { } partial && partial > 0 && decimal.Round(partial, 2) < tx.Amount)
+        {
+            await transactions.AddRangeAsync([tx.PayPartially(partial, clock.UtcNow, day)], ct);
+        }
+        else
+        {
+            tx.MarkPaid(actualAmount, day);
+        }
         // Saída de arrecadação: o valor realmente pago entra no guardado do objetivo (na mesma gravação).
         if (wasPending && tx.GoalId is { } goalId && await goals.GetAsync(goalId, userId, ct) is { } goal)
         {

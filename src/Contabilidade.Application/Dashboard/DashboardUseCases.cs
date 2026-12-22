@@ -71,7 +71,7 @@ public sealed class GetMonthSummary(
         var until = new DateOnly(Math.Max(year, today.Year), 12, 31);
         var all = await transactions.ListUntilAsync(userId, until, ct);
 
-        var currentBalance = all.Where(t => t.Status == TransactionStatus.Paid && t.Date < endOfCurrentMonth)
+        var currentBalance = all.Where(t => t.Status == TransactionStatus.Paid && (t.CardId is null ? t.EffectiveDate : t.Date) < endOfCurrentMonth)
             .Sum(t => t.SignedAmount);
 
         var inMonth = all.Where(t => t.EffectiveDate.Year == year && t.EffectiveDate.Month == month).ToList();
@@ -92,8 +92,8 @@ public sealed class GetMonthSummary(
             : null;
 
         var items = inMonth.Where(t => t.Type == TransactionType.Expense)
-            .OrderByDescending(t => t.Date).ThenByDescending(t => t.CreatedAt)
-            .Select(t => new ExpenseItemDto(t.Id, t.Description, t.Amount, t.Date, t.Status.ToString(),
+            .OrderByDescending(t => t.CardId is null ? t.EffectiveDate : t.Date).ThenByDescending(t => t.CreatedAt)
+            .Select(t => new ExpenseItemDto(t.Id, t.Description, t.Amount, t.CardId is null ? t.EffectiveDate : t.Date, t.Status.ToString(),
                 t.CardId is null ? "Account" : "Card", t.CardId is null ? "Conta Corrente" : "Cartão",
                 t.InstallmentNumber, t.InstallmentTotal, LabelOf(t)))
             .ToList();
