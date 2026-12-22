@@ -140,7 +140,7 @@ public class TransactionTests
         var tx = (await Create(t).ExecuteAsync(a.Id, Cmd(), default)).Single();
         var cardTx = (await Create(t).ExecuteAsync(a.Id, Cmd(card: card), default)).Single();
 
-        var update = new UpdateTransaction(t.Transactions, t.Categories, t.Cards, t.Users);
+        var update = new UpdateTransaction(t.Transactions, t.Categories, t.Cards, t.Users, t.Clock);
         var settle = new SettleTransaction(t.Transactions, t.Categories, t.Cards, t.Users, new RecurrenceWindow(t.Transactions, t.Clock), t.Clock, t.Goals, new Contabilidade.Application.Goals.GoalCollection(t.Transactions, t.Clock));
         var delete = new DeleteTransaction(t.Transactions, t.Categories, t.Cards, t.Users);
 
@@ -334,6 +334,45 @@ public class TransactionTests
         Assert.Empty(jan);                                                         // o pago foi para dezembro...
         Assert.Single((await List(t).ExecuteAsync(u, 2026, 12, default)).Items, i => i.Description == "Aluguel");
         Assert.Single((await List(t).ExecuteAsync(u, 2027, 2, default)).Items, i => i.Description == "Aluguel");   // ...e a série segue
+    }
+
+    [Fact]
+    public async Task Editar_o_dia_do_pagamento_de_um_lancamento_pago()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        var update = new UpdateTransaction(t.Transactions, t.Categories, t.Cards, t.Users, t.Clock);
+        var conta = (await Create(t).ExecuteAsync(u, Cmd(desc: "Internet", amount: 120m, date: "2026-12-10", status: "pending"), default)).Single();
+        await Settle(t).ExecuteAsync(u, conta.Id, 120m, leaveRemainderPending: false, paymentDate: new DateOnly(2026, 12, 5), ct: default);
+
+        UpdateTransactionCommand Edit(string desc, DateOnly? settled) =>
+            new("expense", desc, 120m, new DateOnly(2026, 12, 10), "paid", null, null, null, settled);
+
+        await update.ExecuteAsync(u, conta.Id, Edit("Internet", new DateOnly(2026, 12, 8)), default);
+        Assert.Equal(new DateOnly(2026, 12, 8), (await List(t).ExecuteAsync(u, 2026, 12, default)).Items.Single(i => i.Id == conta.Id).SettledOn);
+
+        await update.ExecuteAsync(u, conta.Id, Edit("Internet fibra", null), default);   // sem o campo: o dia continua
+        var depois = (await List(t).ExecuteAsync(u, 2026, 12, default)).Items.Single(i => i.Id == conta.Id);
+        Assert.Equal(("Internet fibra", (DateOnly?)new DateOnly(2026, 12, 8)), (depois.Description, depois.SettledOn));
+
+        await Assert.ThrowsAsync<DomainException>(() => update.ExecuteAsync(u, conta.Id, Edit("Internet", new DateOnly(2026, 12, 30)), default));   // futuro
+    }
+
+    [Fact]
+    public async Task Reabrir_como_pendente_apaga_o_dia_do_pagamento_e_pendente_para_pago_aceita_o_dia()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        var update = new UpdateTransaction(t.Transactions, t.Categories, t.Cards, t.Users, t.Clock);
+        var tx = (await Create(t).ExecuteAsync(u, Cmd(desc: "Mercado", amount: 50m, date: "2026-12-12", status: "pending"), default)).Single();
+        await Settle(t).ExecuteAsync(u, tx.Id, null, default);
+
+        await update.ExecuteAsync(u, tx.Id, new("expense", "Mercado", 50m, new DateOnly(2026, 12, 12), "pending", null, null, null, new DateOnly(2026, 12, 3)), default);
+        var reaberto = (await List(t).ExecuteAsync(u, 2026, 12, default)).Items.Single(i => i.Id == tx.Id);
+        Assert.Equal(("Pending", (DateOnly?)null), (reaberto.Status, reaberto.SettledOn));
+
+        await update.ExecuteAsync(u, tx.Id, new("expense", "Mercado", 50m, new DateOnly(2026, 12, 12), "paid", null, null, null, new DateOnly(2026, 12, 3)), default);
+        Assert.Equal(new DateOnly(2026, 12, 3), (await List(t).ExecuteAsync(u, 2026, 12, default)).Items.Single(i => i.Id == tx.Id).SettledOn);
     }
 
     [Fact]

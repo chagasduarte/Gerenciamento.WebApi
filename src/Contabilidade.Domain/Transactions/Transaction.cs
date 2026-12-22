@@ -105,8 +105,9 @@ public sealed class Transaction : Entity<Guid>, IAggregateRoot
     }
 
     /// <summary>Edita um lançamento avulso ou uma parcela (como no original, só este item muda).</summary>
+    /// <param name="settledOn">Novo dia do pagamento; omitido, mantém o que já existe. Voltar a pendente apaga o dia.</param>
     public void Update(TransactionType type, string? description, decimal amount, DateOnly date,
-        TransactionStatus status, Guid? categoryId, Guid? subcategoryId)
+        TransactionStatus status, Guid? categoryId, Guid? subcategoryId, DateOnly? settledOn = null)
     {
         EnsureEditable();
         var valid = Create(UserId, type, description, amount, date, null, status, null, null, null, CreatedAt, categoryId, subcategoryId);
@@ -117,6 +118,7 @@ public sealed class Transaction : Entity<Guid>, IAggregateRoot
         PaymentDate = date;
         Status = status;
         if (status == TransactionStatus.Pending) SettledOn = null;   // reaberto: volta a valer a data programada
+        else if (settledOn is { } day) SettledOn = day;
         CategoryId = categoryId;
         SubcategoryId = subcategoryId;
     }

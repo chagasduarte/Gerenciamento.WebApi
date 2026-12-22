@@ -35,7 +35,7 @@ public sealed record CreateTransactionCommand(
 /// <param name="UpdateMode">"single" (padrão) ou "allfuture": também as próximas ocorrências pendentes da série.</param>
 public sealed record UpdateTransactionCommand(
     string Type, string Description, decimal Amount, DateOnly Date, string Status,
-    Guid? CategoryId, Guid? SubcategoryId, string? UpdateMode = null);
+    Guid? CategoryId, Guid? SubcategoryId, string? UpdateMode = null, DateOnly? SettledOn = null);
 
 internal sealed class TransactionContext(
     ITransactionRepository transactions, ICategoryRepository categories, ICardRepository cards)
@@ -227,7 +227,7 @@ public sealed class CreateTransaction(
 }
 
 public sealed class UpdateTransaction(
-    ITransactionRepository transactions, ICategoryRepository categories, ICardRepository cards, IUserRepository users)
+    ITransactionRepository transactions, ICategoryRepository categories, ICardRepository cards, IUserRepository users, IClock clock)
 {
     public async Task ExecuteAsync(Guid userId, Guid id, UpdateTransactionCommand cmd, CancellationToken ct)
     {
@@ -238,8 +238,9 @@ public sealed class UpdateTransaction(
         var type = TransactionContext.ParseType(cmd.Type);
         if (tx.GoalId is not null && (tx.Status == TransactionStatus.Paid || TransactionContext.ParseStatus(cmd.Status) != tx.Status))
             throw new DomainException("Saídas de objetivo são pagas pelo botão Pagar e, depois de pagas, não podem ser alteradas.");
+        if (cmd.SettledOn is { } settled) SettlementDate.Validate(settled, DateOnly.FromDateTime(clock.UtcNow));
         tx.Update(type, cmd.Description, cmd.Amount, cmd.Date,
-            TransactionContext.ParseStatus(cmd.Status), cmd.CategoryId, cmd.SubcategoryId);
+            TransactionContext.ParseStatus(cmd.Status), cmd.CategoryId, cmd.SubcategoryId, cmd.SettledOn);
 
         if (string.Equals(cmd.UpdateMode, "allfuture", StringComparison.OrdinalIgnoreCase))
         {
@@ -250,6 +251,16 @@ public sealed class UpdateTransaction(
             foreach (var t in later) t.ApplyToSeries(type, cmd.Description, cmd.Amount, cmd.CategoryId, cmd.SubcategoryId);
         }
         await transactions.SaveChangesAsync(ct);
+    }
+}
+
+internal static class SettlementDate
+{
+    /// <summary>O dia do pagamento não pode ser futuro. Um dia de folga: o relógio do servidor é UTC e o usuário pode estar já no dia seguinte.</summary>
+    public static void Validate(DateOnly day, DateOnly today)
+    {
+        if (day > today.AddDays(1)) throw new DomainException("A data do pagamento não pode ser futura.");
+        if (day.Year < 2000) throw new DomainException("Data do pagamento inválida.");
     }
 }
 
@@ -273,9 +284,7 @@ public sealed class SettleTransaction(
         var wasPending = tx.Status == TransactionStatus.Pending;
         var today = DateOnly.FromDateTime(clock.UtcNow);
         var day = paymentDate ?? today;
-        // Um dia de folga: o relógio do servidor é UTC e o usuário pode estar já no dia seguinte a leste de Greenwich.
-        if (day > today.AddDays(1)) throw new DomainException("A data do pagamento não pode ser futura.");
-        if (day.Year < 2000) throw new DomainException("Data do pagamento inválida.");
+        SettlementDate.Validate(day, today);
         if (leaveRemainderPending && wasPending && actualAmount is { } partial && partial > 0 && decimal.Round(partial, 2) < tx.Amount)
         {
             await transactions.AddRangeAsync([tx.PayPartially(partial, clock.UtcNow, day)], ct);

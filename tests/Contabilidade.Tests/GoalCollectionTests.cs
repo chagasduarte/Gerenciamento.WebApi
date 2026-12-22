@@ -149,7 +149,7 @@ public class GoalCollectionTests
         var list = await GoalTx(t, u);
         await Settle(t).ExecuteAsync(u, list[0].Id, null, default);
         var del = new DeleteTransaction(t.Transactions, t.Categories, t.Cards, t.Users);
-        var upd = new UpdateTransaction(t.Transactions, t.Categories, t.Cards, t.Users);
+        var upd = new UpdateTransaction(t.Transactions, t.Categories, t.Cards, t.Users, t.Clock);
 
         await Assert.ThrowsAsync<DomainException>(() => del.ExecuteAsync(u, list[0].Id, default));
         await Assert.ThrowsAsync<DomainException>(() =>

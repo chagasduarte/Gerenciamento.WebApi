@@ -10,7 +10,7 @@ public class RecurrenceTests
     private static CreateTransaction Create(TestDb t) => new(t.Transactions, t.Categories, t.Cards, t.Users, t.Clock);
     private static RecurrenceWindow Window(TestDb t) => new(t.Transactions, t.Clock);
     private static ListMonthTransactions List(TestDb t) => new(t.Transactions, t.Categories, t.Cards, t.Users, Window(t), t.Clock);
-    private static UpdateTransaction Update(TestDb t) => new(t.Transactions, t.Categories, t.Cards, t.Users);
+    private static UpdateTransaction Update(TestDb t) => new(t.Transactions, t.Categories, t.Cards, t.Users, t.Clock);
 
     private static Task<IReadOnlyList<TransactionDto>> Monthly(TestDb t, Guid user, string desc, decimal amount, string date, DateOnly? end = null, string type = "expense") =>
         Create(t).ExecuteAsync(user, new(type, desc, amount, DateOnly.Parse(date), null, null, null, null, null, null, "monthly", end), default);

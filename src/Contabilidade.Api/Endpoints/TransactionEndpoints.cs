@@ -58,9 +58,9 @@ public sealed record CreateTransactionRequest(
 
 public sealed record UpdateTransactionRequest(
     string Type, string Description, decimal Amount, DateOnly Date, string Status, Guid? CategoryId, Guid? SubcategoryId,
-    string? UpdateMode = null)
+    string? UpdateMode = null, DateOnly? SettledOn = null)
 {
-    public UpdateTransactionCommand ToCommand() => new(Type, Description, Amount, Date, Status, CategoryId, SubcategoryId, UpdateMode);
+    public UpdateTransactionCommand ToCommand() => new(Type, Description, Amount, Date, Status, CategoryId, SubcategoryId, UpdateMode, SettledOn);
 }
 
 /// <param name="Amount">Valor realmente pago ou recebido (opcional).</param>
