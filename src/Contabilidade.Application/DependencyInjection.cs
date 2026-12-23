@@ -74,6 +74,7 @@ public static class DependencyInjection
         s.AddScoped<DeleteInvestment>();
         s.AddScoped<GetNetWorth>();
         s.AddScoped<Contabilidade.Application.Insights.GetSavingsTips>();
+        s.AddScoped<Contabilidade.Application.Imports.PreviewCardInvoice>();
         s.AddScoped<Contabilidade.Application.Imports.PreviewStatement>();
         s.AddScoped<Contabilidade.Application.Imports.SubmitStatementImport>();
         s.AddScoped<Contabilidade.Application.Imports.GetImportJob>();

@@ -2,6 +2,7 @@ using Contabilidade.Application.Abstractions;
 using Contabilidade.Application.Auth;
 using Contabilidade.Application.Common;
 using Contabilidade.Application.Transactions;
+using Contabilidade.Domain.Cards;
 using Contabilidade.Domain.Users;
 using Contabilidade.Domain.Categories;
 using Contabilidade.Domain.Imports;
@@ -12,31 +13,46 @@ namespace Contabilidade.Application.Imports;
 
 public sealed record StatementItemDto(
     DateOnly Date, string Description, decimal Amount, string Type, Guid? CategoryId, string? CategoryName, bool Duplicate,
-    string? Kind = null, bool NeedsAi = false);
+    string? Kind = null, bool NeedsAi = false, int? InstallmentNumber = null, int? InstallmentTotal = null, string? CardEnding = null);
 
-public sealed record StatementPreviewDto(IReadOnlyList<StatementItemDto> Items, int Skipped, int Duplicates, string? Warning = null);
+/// <param name="Invoice">Preenchido quando o arquivo é uma fatura de cartão (e não um extrato de conta).</param>
+public sealed record StatementPreviewDto(
+    IReadOnlyList<StatementItemDto> Items, int Skipped, int Duplicates, string? Warning = null, InvoiceInfoDto? Invoice = null);
 
-public sealed record StatementItemCommand(string Type, string Description, decimal Amount, DateOnly Date, Guid? CategoryId);
+/// <param name="Card">Preenchido nas despesas de fatura de cartão: o cartão, a fatura e a parcela.</param>
+public sealed record StatementItemCommand(
+    string Type, string Description, decimal Amount, DateOnly Date, Guid? CategoryId, CardPurchase? Card = null);
 
 public sealed record StatementImportResult(int Created);
 
 /// <summary>Lê o CSV e devolve a prévia (com categoria sugerida e duplicatas). Não grava nada.</summary>
 public sealed class PreviewStatement(
     ITransactionRepository transactions, ICategoryRepository categories, IUserRepository users,
-    IPdfTextExtractor pdf, IClock clock)
+    IPdfTextExtractor pdf, IClock clock, PreviewCardInvoice? invoices = null)
 {
     public const int MaxPdfBytes = 10_000_000;
 
     /// <param name="csv">Texto do CSV (ou nulo, se vier PDF).</param>
     /// <param name="pdfBase64">Conteúdo do PDF em base64 (ou nulo, se vier CSV).</param>
-    public async Task<StatementPreviewDto> ExecuteAsync(Guid userId, string? csv, string? pdfBase64, CancellationToken ct)
+    /// <param name="cardId">Só para fatura de cartão: o cartão em que as despesas serão lançadas.</param>
+    public async Task<StatementPreviewDto> ExecuteAsync(Guid userId, string? csv, string? pdfBase64, CancellationToken ct, Guid? cardId = null)
     {
         var user = await users.GetByIdAsync(userId, ct) ?? throw new AuthException("Usuário não encontrado.");
         if (!user.IsRegistered) throw new DomainException("Conclua seu cadastro antes de continuar.");
         var classifier = new StatementClassifier(user.Name);
-        var parsed = string.IsNullOrWhiteSpace(pdfBase64)
-            ? BankStatementParser.Parse(csv ?? "")
-            : BankStatementParser.ParsePdfText(pdf.Extract(DecodePdf(pdfBase64)), clock.UtcNow.Year);
+
+        ParsedStatement parsed;
+        if (string.IsNullOrWhiteSpace(pdfBase64)) parsed = BankStatementParser.Parse(csv ?? "");
+        else
+        {
+            var text = pdf.Extract(DecodePdf(pdfBase64));
+            // Fatura de cartão não é extrato: tem outro formato, só despesas, parcelas e outro destino (o cartão).
+            if (InvoiceStatementParser.LooksLikeInvoice(text))
+                return await (invoices ?? throw new InvalidOperationException("Leitura de fatura não configurada.")).ExecuteAsync(userId, text, cardId, ct);
+            if (InvoiceStatementParser.LooksLikeUnsupportedInvoice(text))
+                throw new DomainException("Parece uma fatura de cartão, mas só sei ler a fatura do Inter por enquanto. Se puder, lance as compras pelo cartão manualmente.");
+            parsed = BankStatementParser.ParsePdfText(text, clock.UtcNow.Year);
+        }
 
         var min = parsed.Rows.Min(r => r.Date);
         var max = parsed.Rows.Max(r => r.Date);
@@ -104,8 +120,11 @@ public static class ImportJobMapper
 /// à fila. A gravação dos lançamentos acontece depois, no consumidor (<see cref="ProcessStatementImport"/>).
 /// </summary>
 public sealed class SubmitStatementImport(
-    ICategoryRepository categories, IUserRepository users, IImportJobRepository jobs, IImportQueue queue, IClock clock)
+    ICategoryRepository categories, ICardRepository cards, IUserRepository users, IImportJobRepository jobs, IImportQueue queue, IClock clock)
 {
+    /// <summary>Teto de lançamentos gravados de uma vez, já contando as parcelas das compras no cartão.</summary>
+    public const int MaxCreated = 5000;
+
     public async Task<ImportJobDto> ExecuteAsync(Guid userId, IReadOnlyList<StatementItemCommand>? items, CancellationToken ct)
     {
         await UserGuard.EnsureRegisteredAsync(users, userId, ct);
@@ -113,9 +132,12 @@ public sealed class SubmitStatementImport(
         if (items.Count > BankStatementParser.MaxRows) throw new DomainException($"Máximo de {BankStatementParser.MaxRows} lançamentos por importação.");
 
         var visible = (await categories.ListVisibleAsync(userId, ct)).ToDictionary(c => c.Id);
-        foreach (var item in items) StatementTransactions.Build(userId, item, visible, clock.UtcNow); // só valida; descarta o resultado
+        var userCards = (await cards.ListByUserAsync(userId, ct)).ToDictionary(c => c.Id);
+        var created = 0;
+        foreach (var item in items) created += StatementTransactions.Build(userId, item, visible, userCards, clock.UtcNow).Count; // só valida
+        if (created > MaxCreated) throw new DomainException($"Isso criaria {created} lançamentos (com as parcelas); o máximo é {MaxCreated} por importação.");
 
-        var job = ImportJob.Create(userId, items.Count, clock.UtcNow);
+        var job = ImportJob.Create(userId, created, clock.UtcNow);
         await jobs.AddAsync(job, ct);
         await jobs.SaveChangesAsync(ct);
 
@@ -138,7 +160,7 @@ public sealed class GetImportJob(IImportJobRepository jobs)
 
 /// <summary>Consumidor: grava os lançamentos da mensagem numa única transação e conclui o recibo. Repetível sem duplicar.</summary>
 public sealed class ProcessStatementImport(
-    ITransactionRepository transactions, ICategoryRepository categories, IImportJobRepository jobs, IClock clock)
+    ITransactionRepository transactions, ICategoryRepository categories, ICardRepository cards, IImportJobRepository jobs, IClock clock)
 {
     public async Task ExecuteAsync(ImportMessage message, CancellationToken ct)
     {
@@ -147,7 +169,8 @@ public sealed class ProcessStatementImport(
 
         job.Start(clock.UtcNow);
         var visible = (await categories.ListVisibleAsync(message.UserId, ct)).ToDictionary(c => c.Id);
-        var created = message.Items.Select(i => StatementTransactions.Build(message.UserId, i, visible, clock.UtcNow)).ToList();
+        var userCards = (await cards.ListByUserAsync(message.UserId, ct)).ToDictionary(c => c.Id);
+        var created = message.Items.SelectMany(i => StatementTransactions.Build(message.UserId, i, visible, userCards, clock.UtcNow)).ToList();
 
         // Lançamentos e recibo no mesmo SaveChanges: ou tudo entra, ou nada.
         await transactions.AddRangeAsync(created, ct);
@@ -167,8 +190,13 @@ public sealed class ProcessStatementImport(
 
 internal static class StatementTransactions
 {
-    /// <summary>Extrato é dinheiro que já saiu/entrou, então nasce pago.</summary>
-    public static Transaction Build(Guid userId, StatementItemCommand item, IReadOnlyDictionary<Guid, Category> visible, DateTime now)
+    /// <summary>
+    /// Extrato é dinheiro que já saiu/entrou, então nasce pago. Despesa de fatura de cartão vira a compra no cartão
+    /// (uma por parcela, se parcelada), com a situação decidida por <see cref="InvoicePlan"/>.
+    /// </summary>
+    public static IReadOnlyList<Transaction> Build(
+        Guid userId, StatementItemCommand item, IReadOnlyDictionary<Guid, Category> visible,
+        IReadOnlyDictionary<Guid, Card> cards, DateTime now)
     {
         var type = TransactionContext.ParseType(item.Type);
         if (item.CategoryId is { } id)
@@ -177,7 +205,13 @@ internal static class StatementTransactions
             var expected = type == TransactionType.Income ? CategoryType.Income : CategoryType.Expense;
             if (cat.Type != expected) throw new DomainException($"A categoria \"{cat.Name}\" não serve para este tipo de lançamento.");
         }
-        return Transaction.Create(userId, type, item.Description, item.Amount, item.Date, null,
-            TransactionStatus.Paid, null, null, null, now, item.CategoryId);
+        if (item.Card is { } purchase)
+        {
+            if (type != TransactionType.Expense) throw new DomainException("Só despesas podem ser lançadas no cartão.");
+            if (!cards.TryGetValue(purchase.CardId, out var card)) throw new DomainException("Cartão inválido.");
+            return InvoicePlan.Build(userId, item, purchase, card, item.CategoryId, now);
+        }
+        return [Transaction.Create(userId, type, item.Description, item.Amount, item.Date, null,
+            TransactionStatus.Paid, null, null, null, now, item.CategoryId)];
     }
 }

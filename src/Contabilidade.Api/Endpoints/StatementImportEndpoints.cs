@@ -14,7 +14,7 @@ public static class StatementImportEndpoints
 
         // Só lê o CSV e sugere (nada é gravado); não usa IA, então os dados nunca saem do servidor.
         g.MapPost("/preview", (StatementPreviewRequest body, ClaimsPrincipal p, PreviewStatement useCase, CancellationToken ct) =>
-            Run(p, userId => useCase.ExecuteAsync(userId, body.Csv, body.PdfBase64, ct)));
+            Run(p, userId => useCase.ExecuteAsync(userId, body.Csv, body.PdfBase64, ct, body.CardId)));
 
         // Categoriza com a IA local as descrições que ficaram sem categoria (em lotes pequenos, para dar progresso).
         g.MapPost("/categorize", (StatementCategorizeRequest body, ClaimsPrincipal p, CategorizeStatementItems useCase, CancellationToken ct) =>
@@ -24,7 +24,8 @@ public static class StatementImportEndpoints
         g.MapPost("", async (StatementImportRequest body, ClaimsPrincipal p, SubmitStatementImport useCase, CancellationToken ct) =>
         {
             var result = await RunResult(p, userId => useCase.ExecuteAsync(userId,
-                body.Items?.Select(i => new StatementItemCommand(i.Type, i.Description, i.Amount, i.Date, i.CategoryId)).ToList(), ct));
+                body.Items?.Select(i => new StatementItemCommand(i.Type, i.Description, i.Amount, i.Date, i.CategoryId,
+                    i.Card is null ? null : new CardPurchase(i.Card.CardId, i.Card.InvoiceMonth, i.Card.InstallmentNumber, i.Card.InstallmentTotal, i.Card.InvoicePaid))).ToList(), ct));
             return result;
         });
 
@@ -54,8 +55,9 @@ public static class StatementImportEndpoints
     }
 }
 
-public sealed record StatementPreviewRequest(string? Csv, string? PdfBase64 = null);
-public sealed record StatementItemRequest(string Type, string Description, decimal Amount, DateOnly Date, Guid? CategoryId);
+public sealed record StatementPreviewRequest(string? Csv, string? PdfBase64 = null, Guid? CardId = null);
+public sealed record StatementCardRequest(Guid CardId, DateOnly InvoiceMonth, int? InstallmentNumber = null, int? InstallmentTotal = null, bool InvoicePaid = false);
+public sealed record StatementItemRequest(string Type, string Description, decimal Amount, DateOnly Date, Guid? CategoryId, StatementCardRequest? Card = null);
 public sealed record StatementImportRequest(List<StatementItemRequest>? Items);
 public sealed record StatementCategorizeItem(string Description, string Type);
 public sealed record StatementCategorizeRequest(List<StatementCategorizeItem>? Items);

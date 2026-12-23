@@ -108,8 +108,8 @@ public class StatementImportTests
         }
     }
 
-    private static SubmitStatementImport Submit(TestDb t, FakeQueue q) => new(t.Categories, t.Users, t.ImportJobs, q, t.Clock);
-    private static ProcessStatementImport Process(TestDb t) => new(t.Transactions, t.Categories, t.ImportJobs, t.Clock);
+    private static SubmitStatementImport Submit(TestDb t, FakeQueue q) => new(t.Categories, t.Cards, t.Users, t.ImportJobs, q, t.Clock);
+    private static ProcessStatementImport Process(TestDb t) => new(t.Transactions, t.Categories, t.Cards, t.ImportJobs, t.Clock);
 
     [Fact]
     public async Task Confirmar_enfileira_e_so_o_consumidor_grava_como_pago()
