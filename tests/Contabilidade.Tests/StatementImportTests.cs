@@ -276,6 +276,26 @@ public class StatementImportTests
         await Assert.ThrowsAsync<DomainException>(() => useCase.ExecuteAsync(u, null, Convert.ToBase64String("não sou pdf"u8.ToArray()), default));
     }
 
+    [Fact]
+    public async Task Pdf_com_bytes_zerados_antes_do_cabecalho_tambem_e_lido()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        var builder = new PdfDocumentBuilder();
+        var font = builder.AddStandard14Font(Standard14Font.Helvetica);
+        var page = builder.AddPage(595, 842);
+        page.AddText("Extrato 2026", 12, new PdfPoint(40, 780), font);
+        page.AddText("10/12/2026 MERCADO BOM PRECO -230,90", 12, new PdfPoint(40, 750), font);
+        // O app do banco entregou o arquivo com ~500 KB de zeros no começo.
+        var pdf = new byte[500_000].Concat(builder.Build()).ToArray();
+
+        var r = await new PreviewStatement(t.Transactions, t.Categories, t.Users, new PdfTextExtractor(), t.Clock)
+            .ExecuteAsync(u, null, Convert.ToBase64String(pdf), default);
+
+        Assert.Single(r.Items);
+        Assert.Equal(230.90m, r.Items[0].Amount);
+    }
+
     private const string InterCsv = "Extrato Conta Corrente \nConta ;123456\nPeríodo ;17/11/2026 a 17/12/2026\nSaldo ;59,47\n\n" +
         "Data Lançamento;Histórico;Descrição;Valor;Saldo\n" +
         "16/12/2026;Pix enviado ;Maria Souza Lima;-200,00;59,47\n" +

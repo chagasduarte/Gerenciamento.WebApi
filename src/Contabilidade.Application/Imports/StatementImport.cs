@@ -89,9 +89,10 @@ public sealed class PreviewStatement(
         byte[] bytes;
         try { bytes = Convert.FromBase64String(base64); }
         catch (FormatException) { throw new DomainException("O PDF enviado é inválido."); }
-        if (bytes.Length < 5 || bytes[0] != '%' || bytes[1] != 'P' || bytes[2] != 'D' || bytes[3] != 'F')
-            throw new DomainException("O arquivo enviado não é um PDF.");
-        return bytes;
+        // Alguns PDFs de banco vêm com lixo (bytes zerados) antes do "%PDF-": o cabeçalho é procurado e o prefixo descartado.
+        var start = bytes.AsSpan().IndexOf("%PDF-"u8);
+        if (start < 0) throw new DomainException("O arquivo enviado não é um PDF.");
+        return start == 0 ? bytes : bytes[start..];
     }
 }
 
