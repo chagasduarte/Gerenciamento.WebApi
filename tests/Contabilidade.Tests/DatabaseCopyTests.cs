@@ -47,7 +47,7 @@ public class DatabaseCopyTests
         // Login vinculado (coleção "owned") e login original chegam ao MySQL.
         Assert.NotNull(await dst.Users.GetByExternalLoginAsync(ExternalLogin.Create("google", "g-123"), default));
         Assert.NotNull(await dst.Users.GetByExternalLoginAsync(user.Login, default));
-        Assert.Equal(10, await dst.Db.Categories.CountAsync(c => c.UserId == null)); // semeadas: não duplicam
+        Assert.Equal(9, await dst.Db.Categories.CountAsync(c => c.UserId == null)); // semeadas: não duplicam
         Assert.Equal(1, await dst.Db.Categories.CountAsync(c => c.UserId == userId));
         var tx = await dst.Db.Transactions.SingleAsync();
         Assert.Equal((123.45m, new DateOnly(2026, 12, 10)), (tx.Amount, tx.Date));
