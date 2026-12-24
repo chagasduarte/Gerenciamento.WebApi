@@ -23,16 +23,18 @@ public sealed record CardPurchase(Guid CardId, DateOnly InvoiceMonth, int? Insta
 internal static class InvoicePlan
 {
     /// <summary>
-    /// Mês (dia 1) a que a fatura pertence no sistema: o do fechamento. Vale o que o PDF diz; sem isso, o que bate com
-    /// o vencimento do cartão; por último, o mês anterior ao vencimento (o vencimento vem depois do fechamento).
+    /// Mês (dia 1) a que a fatura pertence no sistema. Vale a convenção do cartão cadastrado: o mês cujo vencimento
+    /// (pelo fechamento e vencimento do cartão) cai no vencimento impresso na fatura. Com o cartão "fecha dia 1, vence
+    /// dia 7", a fatura que vence em 07/12 é a de dezembro, mesmo que o PDF feche em 30/11. Sem cartão (ou sem bater),
+    /// vale o mês do fechamento do PDF; por último, o mês anterior ao vencimento.
     /// </summary>
     public static DateOnly ResolveMonth(ParsedInvoice invoice, Card? card)
     {
-        if (invoice.ClosingDate is { } closing) return new DateOnly(closing.Year, closing.Month, 1);
         var dueMonth = new DateOnly(invoice.DueDate.Year, invoice.DueDate.Month, 1);
         if (card is not null)
             foreach (var month in new[] { dueMonth, dueMonth.AddMonths(-1) })
                 if (InvoiceRules.Dates(card, month.Year, month.Month).Due == invoice.DueDate) return month;
+        if (invoice.ClosingDate is { } closing) return new DateOnly(closing.Year, closing.Month, 1);
         return dueMonth.AddMonths(-1);
     }
 

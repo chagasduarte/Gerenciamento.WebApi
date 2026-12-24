@@ -163,6 +163,27 @@ public class CardInvoiceImportTests
     }
 
     [Fact]
+    public async Task Cartao_que_fecha_dia_1_e_vence_dia_7_poe_a_fatura_no_mes_do_vencimento()
+    {
+        using var t = new TestDb();
+        var u = (await t.AddRegisteredUserAsync()).Id;
+        // Convenção do usuário: fecha dia 1, vence dia 7. A fatura que vence em 07/12 é a de dezembro, embora o PDF feche em 30/11.
+        var card = Card.Create(u, "Inter", 5000, 1, 7, DateTime.UtcNow);
+        await t.Cards.AddAsync(card, default);
+        await t.Cards.SaveChangesAsync(default);
+
+        var p = await Preview(t).ExecuteAsync(u, null, FakePdfBase64, default);
+        Assert.Equal(new DateOnly(2026, 12, 1), p.Invoice!.InvoiceMonth);
+
+        await Import(t, u, [new("Expense", "Curso", 300m, new(2026, 9, 3), null, new CardPurchase(card.Id, p.Invoice.InvoiceMonth, 3, 6, InvoicePaid: false))]);
+        var all = (await t.Transactions.ListCardInvoiceAsync(u, card.Id, new(2026, 1, 1), new(2027, 12, 31), default)).OrderBy(x => x.InstallmentNumber).ToList();
+        // parcela 3 de 6 na fatura de dezembro: a 1ª é a de outubro e a 6ª a de março
+        Assert.Equal([new(2026, 10, 1), new(2026, 11, 1), new(2026, 12, 1), new(2027, 1, 1), new(2027, 2, 1), new(2027, 3, 1)], all.Select(x => x.PaymentDate));
+        var dezembro = await new GetCardInvoice(t.Cards, t.Transactions, t.Categories, t.Users, t.Clock).ExecuteAsync(u, card.Id, 2026, 12, default);
+        Assert.Equal(300m, dezembro!.Invoice!.Total);
+    }
+
+    [Fact]
     public async Task Sem_cartao_obvio_o_usuario_escolhe_e_cartao_de_outro_usuario_e_recusado()
     {
         using var t = new TestDb();
